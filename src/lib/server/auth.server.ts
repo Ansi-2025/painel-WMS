@@ -42,9 +42,10 @@ function adicionarCookie(valor: string, maxAge: number): void {
   const encaminhadoPorHttps =
     getRequestHeader("x-forwarded-proto")?.split(",")[0]?.trim() === "https";
   const seguro = new URL(request.url).protocol === "https:" || encaminhadoPorHttps;
+  const atributosSameSite = seguro ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax";
   setResponseHeader(
     "Set-Cookie",
-    `${COOKIE_SESSAO}=${valor}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${seguro ? "; Secure" : ""}`,
+    `${COOKIE_SESSAO}=${valor}; Path=/; HttpOnly; ${atributosSameSite}; Max-Age=${maxAge}`,
   );
   setResponseHeader("Cache-Control", "no-store");
 }

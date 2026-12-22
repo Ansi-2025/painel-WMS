@@ -38,6 +38,11 @@ function Login() {
           return;
         }
         await navigate({ to: "/", replace: true });
+      } catch (error) {
+        console.error("Falha ao autenticar no Painel WMS.", error);
+        setErro(
+          "Não foi possível concluir o login. Tente novamente; se persistir, contate o responsável pelo painel.",
+        );
       } finally {
         setEnviando(false);
       }
