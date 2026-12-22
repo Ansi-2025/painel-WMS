@@ -1,4 +1,5 @@
 import { useServerFn } from "@tanstack/react-start";
+import "./styles.css";
 import {
   BadgeCheck,
   CircleAlert,
@@ -30,15 +31,12 @@ import {
   YAxis,
 } from "recharts";
 import { BarraModulos } from "@/components/BarraModulos";
-import { DetalhesPainel, type SecaoDetalhesPainel } from "@/components/DetalhesPainel";
+import { DetalhesPainel, type SecaoDetalhesPainel } from "@/components/shared/DetalhesPainel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { assinarApiAtiva, lerApiAtiva } from "@/lib/wms-config";
-import {
-  consultarInventarioWms,
-  type PainelInventarioWms,
-  type StatusPlanoInventarioWms,
-} from "@/lib/wms.functions";
+import { consultarInventarioWms } from "@/features/inventario/functions";
+import type { PainelInventarioWms, StatusPlanoInventarioWms } from "@/lib/wms.functions";
 
 const INTERVALO_ATUALIZACAO_MS = 2 * 60 * 1000;
 const formatadorInteiro = new Intl.NumberFormat("pt-BR");
@@ -94,7 +92,7 @@ const SECOES_DETALHES_INVENTARIO = [
       {
         titulo: "Mapa de endereçamento",
         descricao:
-          "Mostra as posições do inventário agrupadas por setor e rua, com a quantidade de contagens planejadas em cada rua. Os endereços completos são associados pela API de Endereçamento.",
+          "Mostra as posições do inventário agrupadas por setor e rua, além da categoria Outros para códigos VL/MV e posições sem setor ou rua identificados. Exibe a quantidade de contagens planejadas em cada local.",
       },
       {
         titulo: "Itens do plano",
@@ -294,27 +292,19 @@ function GraficoStatus({
   );
 }
 
-function MapaEnderecamento({
-  ruas,
-  enderecosSemRua,
-  itens,
-}: {
-  ruas: PainelInventarioWms["ruas"];
-  enderecosSemRua: number;
-  itens: PainelInventarioWms["itens"];
-}) {
+function MapaEnderecamento({ itens }: { itens: PainelInventarioWms["itens"] }) {
   const [modo, setModo] = useState<"ruas" | "grafico">("ruas");
   const [setorSelecionado, setSetorSelecionado] = useState("todos");
   const [ruaSelecionada, setRuaSelecionada] = useState("todas");
   const [buscaEndereco, setBuscaEndereco] = useState("");
-  const alturaGrafico = Math.max(240, ruas.length * 38);
   const posicoes = itens.filter((item) => item.tipoRegistro === "Posição");
+  const ehPosicaoOutro = (codigo: string) => /^(VL|MV)/i.test(codigo.trim());
   const gruposPorRua = new Map<
     string,
     { id: string; setor: string; rua: string; itens: typeof posicoes }
   >();
   for (const item of posicoes) {
-    if (!item.setor || !item.rua) continue;
+    if (ehPosicaoOutro(item.codigo) || !item.setor || !item.rua) continue;
     const id = `${item.setor}:${item.rua}`;
     const grupo = gruposPorRua.get(id);
     if (grupo) {
@@ -327,6 +317,19 @@ function MapaEnderecamento({
         itens: [item],
       });
     }
+  }
+  const itensOutros = posicoes.filter(
+    (item) => ehPosicaoOutro(item.codigo) || !item.setor || !item.rua,
+  );
+  if (itensOutros.length) {
+    gruposPorRua.set("outros", {
+      id: "outros",
+      setor: "Outros",
+      rua: "Outros",
+      itens: itensOutros.sort((a, b) =>
+        a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true }),
+      ),
+    });
   }
   const gruposOrdenados = [...gruposPorRua.values()]
     .map((grupo) => ({
@@ -360,6 +363,7 @@ function MapaEnderecamento({
       }),
     }))
     .filter((grupo) => grupo.itens.length > 0);
+  const alturaGrafico = Math.max(240, gruposVisiveis.length * 38);
   const ruasGrafico = gruposVisiveis.map((grupo) => ({
     id: grupo.id,
     setor: grupo.setor,
@@ -367,6 +371,8 @@ function MapaEnderecamento({
     contagens: grupo.itens.length,
   }));
   const totalPosicoesVisiveis = ruasGrafico.reduce((total, rua) => total + rua.contagens, 0);
+  const totalOutrosVisiveis =
+    gruposVisiveis.find((grupo) => grupo.id === "outros")?.itens.length ?? 0;
   const statusLegenda = [
     ...new Map(
       posicoes.map((item) => [
@@ -392,7 +398,7 @@ function MapaEnderecamento({
             </h2>
           </div>
           <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-            Toque em uma rua para filtrar · quantidade de posições no inventário
+            Toque em uma rua ou em Outros para filtrar · quantidade de posições no inventário
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
@@ -423,7 +429,7 @@ function MapaEnderecamento({
               <option value="todos">Todos os setores</option>
               {setores.map((setor) => (
                 <option key={setor} value={setor}>
-                  Setor {setor}
+                  {setor === "Outros" ? "Outros" : `Setor ${setor}`}
                 </option>
               ))}
             </select>
@@ -436,7 +442,7 @@ function MapaEnderecamento({
               <option value="todas">Todas as ruas</option>
               {ruasDisponiveis.map((grupo) => (
                 <option key={grupo.id} value={grupo.id}>
-                  Setor {grupo.setor} · Rua {grupo.rua}
+                  {grupo.id === "outros" ? "Outros" : `Setor ${grupo.setor} · Rua ${grupo.rua}`}
                 </option>
               ))}
             </select>
@@ -524,24 +530,42 @@ function MapaEnderecamento({
                               >
                                 <span className="mb-1 flex items-center justify-between gap-2">
                                   <span className="truncate text-[10px] font-bold text-foreground sm:text-[11px]">
-                                    Rua {grupo.rua}
+                                    {grupo.id === "outros" ? "Outros" : `Rua ${grupo.rua}`}
                                   </span>
                                   <span className="shrink-0 text-[10px] font-bold tabular-nums text-foreground">
                                     {formatarInteiro(grupo.itens.length)}{" "}
                                     {grupo.itens.length === 1 ? "posição" : "posições"}
                                   </span>
                                 </span>
-                                <span className="flex flex-wrap gap-[2px]">
-                                  {grupo.itens.map((item) => (
-                                    <span
-                                      key={item.id}
-                                      title={`${item.enderecoCompleto ?? item.codigo} · ${item.status}`}
-                                      className="h-3 w-3 rounded-sm ring-1 ring-black/10"
-                                      style={{
-                                        backgroundColor: CORES_STATUS[item.statusId] ?? "#64748b",
-                                      }}
-                                    />
-                                  ))}
+                                <span className="flex flex-wrap gap-1">
+                                  {grupo.itens.map((item) =>
+                                    grupo.id === "outros" ? (
+                                      <span
+                                        key={item.id}
+                                        title={`${item.enderecoCompleto ?? item.codigo} · ${item.status}`}
+                                        className="inline-flex items-center gap-1 rounded border border-border/70 bg-muted/30 px-1.5 py-0.5 text-[10px] font-semibold text-foreground"
+                                      >
+                                        <span
+                                          aria-hidden="true"
+                                          className="size-2 shrink-0 rounded-full"
+                                          style={{
+                                            backgroundColor:
+                                              CORES_STATUS[item.statusId] ?? "#64748b",
+                                          }}
+                                        />
+                                        {item.codigo}
+                                      </span>
+                                    ) : (
+                                      <span
+                                        key={item.id}
+                                        title={`${item.enderecoCompleto ?? item.codigo} · ${item.status}`}
+                                        className="h-3 w-3 rounded-sm ring-1 ring-black/10"
+                                        style={{
+                                          backgroundColor: CORES_STATUS[item.statusId] ?? "#64748b",
+                                        }}
+                                      />
+                                    ),
+                                  )}
                                 </span>
                               </button>
                             );
@@ -572,7 +596,9 @@ function MapaEnderecamento({
                     <CartesianGrid strokeDasharray="3 3" horizontal={false} />
                     <XAxis allowDecimals={false} type="number" />
                     <YAxis
-                      dataKey={(item: (typeof ruas)[number]) => `${item.setor} · Rua ${item.rua}`}
+                      dataKey={(item: (typeof ruasGrafico)[number]) =>
+                        item.id === "outros" ? "Outros" : `${item.setor} · Rua ${item.rua}`
+                      }
                       interval={0}
                       tick={{ fontSize: 12 }}
                       type="category"
@@ -582,7 +608,11 @@ function MapaEnderecamento({
                       formatter={(valor) => [formatarInteiro(Number(valor)), "Posições"]}
                       labelFormatter={(_, payload) => {
                         const rua = payload[0]?.payload as (typeof ruasGrafico)[number] | undefined;
-                        return rua ? `Setor ${rua.setor} · Rua ${rua.rua}` : "";
+                        return rua
+                          ? rua.id === "outros"
+                            ? "Outros"
+                            : `Setor ${rua.setor} · Rua ${rua.rua}`
+                          : "";
                       }}
                       contentStyle={{
                         background: "var(--card)",
@@ -603,7 +633,7 @@ function MapaEnderecamento({
                       <LabelList
                         dataKey="contagens"
                         fill="var(--foreground)"
-                        formatter={(valor) => formatarInteiro(Number(valor))}
+                        formatter={(valor: number | string) => formatarInteiro(Number(valor))}
                         position="right"
                       />
                     </Bar>
@@ -619,12 +649,12 @@ function MapaEnderecamento({
                 ? "posição inventariada em"
                 : "posições inventariadas em"}{" "}
               {formatarInteiro(gruposVisiveis.length)}{" "}
-              {gruposVisiveis.length === 1 ? "rua" : "ruas"}
+              {gruposVisiveis.length === 1 ? "local" : "locais"}
             </span>
-            {enderecosSemRua ? (
+            {totalOutrosVisiveis ? (
               <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
                 <CircleAlert aria-hidden="true" className="size-4" />
-                {formatarInteiro(enderecosSemRua)} posições sem rua identificada
+                {formatarInteiro(totalOutrosVisiveis)} posições em Outros
               </span>
             ) : null}
           </footer>
@@ -633,11 +663,13 @@ function MapaEnderecamento({
         <div className="grid min-h-64 place-items-center rounded-xl border border-dashed border-border bg-muted/20 px-5 py-8 text-center">
           <div>
             <CircleAlert aria-hidden="true" className="mx-auto size-8 text-muted-foreground" />
-            <h3 className="mt-3 text-base font-semibold text-foreground">Nenhuma rua encontrada</h3>
+            <h3 className="mt-3 text-base font-semibold text-foreground">
+              Nenhuma posição encontrada
+            </h3>
             <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-              {enderecosSemRua || !gruposOrdenados.length
-                ? `${formatarInteiro(enderecosSemRua)} posições do inventário não foram associadas a uma rua.`
-                : "O inventário não retornou posições associadas a ruas no armazém BRANCO01."}
+              {itens.length
+                ? "Não há posições que correspondam ao status selecionado."
+                : "O inventário não retornou posições para o armazém BRANCO01."}
             </p>
           </div>
         </div>
@@ -1120,11 +1152,7 @@ export function InventarioModulo() {
               <TabelaItens itens={itensFiltrados} />
             </section>
 
-            <MapaEnderecamento
-              ruas={dados.ruas}
-              enderecosSemRua={dados.enderecosSemRua}
-              itens={itensFiltrados}
-            />
+            <MapaEnderecamento itens={itensFiltrados} />
           </>
         ) : carregando ? (
           <section className="panel grid min-h-72 place-items-center px-4 py-10 text-center">

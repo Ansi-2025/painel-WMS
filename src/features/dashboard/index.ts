@@ -1,0 +1,1 @@
+export { PainelModulo } from "./PainelModulo";

@@ -22,7 +22,7 @@ import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { BarraModulos } from "@/components/BarraModulos";
-import { DetalhesPainel, type SecaoDetalhesPainel } from "@/components/DetalhesPainel";
+import { DetalhesPainel, type SecaoDetalhesPainel } from "@/components/shared/DetalhesPainel";
 import {
   lerCacheEnderecamento,
   salvarCacheEnderecamento,
@@ -33,6 +33,8 @@ import {
   consultarItensEnderecoWms,
   consultarOcupacoesDepositoWms,
   obterProgressoEnderecamentoWms,
+} from "@/features/enderecamento/functions";
+import {
   type EnderecamentoWms,
   type EnderecoArmazem,
   type ItemEnderecoArmazem,
@@ -1490,9 +1492,9 @@ export function EnderecamentoModulo() {
                     {enderecosGeograficos[0].posicao}
                   </p>
                 ) : null}
-                <div className="warehouse-map max-h-[260px] min-h-[210px] overflow-auto rounded-xl border border-sky-900/70 bg-[#07172b] p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <div className="warehouse-map max-h-[260px] min-h-[210px] overflow-auto rounded-xl border border-border bg-card p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {!ocupacaoItensCarregada ? (
-                    <p className="grid min-h-[190px] place-items-center text-center text-sm text-slate-400">
+                    <p className="grid min-h-[190px] place-items-center text-center text-sm text-muted-foreground">
                       Aguardando os itens endereçados para calcular a ocupação.
                     </p>
                   ) : mapaFiltrado.length > 0 ? (
@@ -1508,10 +1510,10 @@ export function EnderecamentoModulo() {
                                 type="button"
                                 aria-pressed={setorSelecionado === setor && ruaSelecionada === null}
                                 onClick={() => alternarSetor(setor)}
-                                className={`grid min-h-14 place-items-center rounded-lg border text-sm font-black text-slate-200 ${
+                                className={`grid min-h-14 place-items-center rounded-lg border text-sm font-black text-foreground ${
                                   setorSelecionado === setor
                                     ? "border-sky-300 bg-sky-500/20"
-                                    : "border-slate-700 bg-slate-900/70 hover:border-sky-500"
+                                    : "border-border bg-background hover:border-sky-500"
                                 }`}
                               >
                                 {setor}
@@ -1537,13 +1539,13 @@ export function EnderecamentoModulo() {
                                       }
                                       onClick={() => alternarRua(rua.setor, rua.rua)}
                                       title={`Setor ${rua.setor} · Rua ${rua.rua}: ${formatarInteiro(rua.total)} posições · ${formatarInteiro(rua.ocupadas)} ocupadas · ${formatarInteiro(rua.bloqueadas)} bloqueadas · ${formatadorPercentual.format(rua.percentual)}%`}
-                                      className={`min-h-[54px] rounded-md border border-slate-600/80 bg-slate-800/80 px-1.5 py-1 text-left transition hover:border-sky-300 hover:bg-slate-700/80 ${
+                                      className={`min-h-[54px] rounded-md border border-border bg-background/80 px-1.5 py-1 text-left transition hover:border-sky-300 hover:bg-accent ${
                                         setorSelecionado === rua.setor && ruaSelecionada === rua.rua
                                           ? "ring-2 ring-sky-300"
                                           : ""
                                       }`}
                                     >
-                                      <span className="flex items-center justify-between gap-1 text-[10px] font-bold text-slate-100">
+                                      <span className="flex items-center justify-between gap-1 text-[10px] font-bold text-foreground">
                                         <span>Rua {rua.rua}</span>
                                         <span>{rua.percentual}%</span>
                                       </span>
@@ -1582,7 +1584,7 @@ export function EnderecamentoModulo() {
                         })}
                     </div>
                   ) : (
-                    <p className="grid min-h-[190px] place-items-center text-center text-sm text-slate-400">
+                    <p className="grid min-h-[190px] place-items-center text-center text-sm text-muted-foreground">
                       Nenhuma rua encontrada para os filtros atuais.
                     </p>
                   )}

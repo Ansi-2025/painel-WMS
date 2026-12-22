@@ -1,17 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Pause, Play } from "lucide-react";
+import { Moon, Pause, Play, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BarraModulos } from "@/components/BarraModulos";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
+  assinarTemaPainel,
   assinarApiAtiva,
   assinarCicloStatus,
+  lerTemaPainel,
   lerApiAtiva,
   lerCicloStatusAtivo,
+  salvarTemaPainel,
   salvarApiAtiva,
   salvarCicloStatusAtivo,
+  type TemaPainel,
 } from "@/lib/wms-config";
 
 export const Route = createFileRoute("/configuracao")({
@@ -30,6 +34,7 @@ export const Route = createFileRoute("/configuracao")({
 function Configuracao() {
   const [apiAtiva, setApiAtiva] = useState(true);
   const [cicloStatusAtivo, setCicloStatusAtivo] = useState(true);
+  const [tema, setTema] = useState<TemaPainel>("escuro");
 
   useEffect(() => {
     setApiAtiva(lerApiAtiva());
@@ -39,6 +44,11 @@ function Configuracao() {
   useEffect(() => {
     setCicloStatusAtivo(lerCicloStatusAtivo());
     return assinarCicloStatus(() => setCicloStatusAtivo(lerCicloStatusAtivo()));
+  }, []);
+
+  useEffect(() => {
+    setTema(lerTemaPainel());
+    return assinarTemaPainel(() => setTema(lerTemaPainel()));
   }, []);
 
   function atualizarEstadoApi(ativa: boolean) {
@@ -51,6 +61,12 @@ function Configuracao() {
     setCicloStatusAtivo(ativo);
   }
 
+  function atualizarTema(claro: boolean) {
+    const novoTema = claro ? "claro" : "escuro";
+    salvarTemaPainel(novoTema);
+    setTema(novoTema);
+  }
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <BarraModulos />
@@ -60,9 +76,38 @@ function Configuracao() {
             CONFIGURAÇÃO
           </h1>
           <p className="mt-1 text-xs uppercase tracking-[0.2em] text-muted-foreground lg:text-sm">
-            Integração com a API WMS
+            Preferências e integração com a API WMS
           </p>
         </header>
+
+        <section className="panel overflow-hidden">
+          <h2 className="border-b border-border px-5 py-3 text-sm font-semibold tracking-[0.2em] text-muted-foreground">
+            APARÊNCIA
+          </h2>
+          <div className="flex items-center justify-between gap-4 px-5 py-4">
+            <div>
+              <Label htmlFor="tema-claro" className="flex items-center gap-2 text-sm font-semibold">
+                {tema === "claro" ? (
+                  <Sun aria-hidden="true" className="size-4 text-amber-500" />
+                ) : (
+                  <Moon aria-hidden="true" className="size-4 text-primary" />
+                )}
+                Tema claro
+              </Label>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {tema === "claro"
+                  ? "O tema claro está ativo neste navegador."
+                  : "Ative para usar cores mais claras no painel."}
+              </p>
+            </div>
+            <Switch
+              id="tema-claro"
+              checked={tema === "claro"}
+              onCheckedChange={atualizarTema}
+              aria-label={tema === "claro" ? "Desativar tema claro" : "Ativar tema claro"}
+            />
+          </div>
+        </section>
 
         <section className="panel overflow-hidden">
           <h2 className="border-b border-border px-5 py-3 text-sm font-semibold tracking-[0.2em] text-muted-foreground">

@@ -1,0 +1,1 @@
+export { EnderecamentoModulo } from "./EnderecamentoModulo";

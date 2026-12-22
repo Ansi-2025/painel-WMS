@@ -63,10 +63,45 @@ const CHAVE_STORAGE = "wms-painel:configuracao-api";
 const CHAVE_MODULOS = "wms-painel:modulos-personalizados";
 const CHAVE_API_ATIVA = "wms-painel:api-ativa";
 const CHAVE_CICLO_STATUS_ATIVO = "wms-painel:ciclo-status-ativo";
+const CHAVE_TEMA_PAINEL = "wms-painel:tema";
 const EVENTO_MODULOS = "wms-painel:modulos-personalizados-alterados";
 const EVENTO_CONFIGURACAO = "wms-painel:configuracao-alterada";
 const EVENTO_API_ATIVA = "wms-painel:api-ativa-alterada";
 const EVENTO_CICLO_STATUS = "wms-painel:ciclo-status-alterado";
+const EVENTO_TEMA_PAINEL = "wms-painel:tema-alterado";
+
+export type TemaPainel = "claro" | "escuro";
+
+export function lerTemaPainel(): TemaPainel {
+  if (typeof window === "undefined") return "escuro";
+  return window.localStorage.getItem(CHAVE_TEMA_PAINEL) === "claro" ? "claro" : "escuro";
+}
+
+export function aplicarTemaPainel(tema: TemaPainel): void {
+  document.documentElement.classList.toggle("light", tema === "claro");
+  document.documentElement.style.colorScheme = tema === "claro" ? "light" : "dark";
+}
+
+export function salvarTemaPainel(tema: TemaPainel): void {
+  window.localStorage.setItem(CHAVE_TEMA_PAINEL, tema);
+  aplicarTemaPainel(tema);
+  window.dispatchEvent(new Event(EVENTO_TEMA_PAINEL));
+}
+
+export function assinarTemaPainel(callback: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+
+  const atualizarEmOutraAba = (event: StorageEvent) => {
+    if (event.key === CHAVE_TEMA_PAINEL) callback();
+  };
+
+  window.addEventListener(EVENTO_TEMA_PAINEL, callback);
+  window.addEventListener("storage", atualizarEmOutraAba);
+  return () => {
+    window.removeEventListener(EVENTO_TEMA_PAINEL, callback);
+    window.removeEventListener("storage", atualizarEmOutraAba);
+  };
+}
 
 export function lerCicloStatusAtivo(): boolean {
   if (typeof window === "undefined") return true;

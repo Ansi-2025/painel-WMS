@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { EnderecamentoModulo } from "@/components/EnderecamentoModulo";
+import { EnderecamentoModulo } from "@/features/enderecamento";
 import { obterPapelAutenticado } from "@/lib/auth.functions";
 
 export const Route = createFileRoute("/enderecamento")({

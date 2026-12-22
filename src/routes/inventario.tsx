@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { InventarioModulo } from "@/components/InventarioModulo";
+import { InventarioModulo } from "@/features/inventario";
 import { obterPapelAutenticado } from "@/lib/auth.functions";
 
 export const Route = createFileRoute("/inventario")({

@@ -34,8 +34,9 @@ import {
   YAxis,
 } from "recharts";
 import { BarraModulos } from "@/components/BarraModulos";
-import { DetalhesPainel, type SecaoDetalhesPainel } from "@/components/DetalhesPainel";
-import { DistribuicaoEstados, type EstadoDestinatario } from "@/components/DistribuicaoEstados";
+import { DetalhesPainel, type SecaoDetalhesPainel } from "@/components/shared/DetalhesPainel";
+import { DistribuicaoEstados, type EstadoDestinatario } from "./DistribuicaoEstados";
+import { GraficoOrdensPorIdade, type FaixaOrdemPorIdade } from "./GraficoOrdensPorIdade";
 import { Input } from "@/components/ui/input";
 import {
   ChartContainer,
@@ -55,6 +56,7 @@ import {
   valorTotal,
   type OrdemWMS,
 } from "@/lib/wms-api";
+import { TIPOS_ORDEM_PADRAO_DASHBOARD } from "@/lib/wms-parameters";
 import { PRODUCT_IMAGE_LINKS } from "@/lib/product-image-links.generated";
 import {
   CONFIGURACAO_WMS_PADRAO,
@@ -81,9 +83,15 @@ const CONFIGURACAO_GRAFICO_EVOLUCAO: ChartConfig = {
   quantidade: { label: "Ordens", color: "var(--chart-1)" },
   valor: { label: "Valor (R$)", color: "var(--chart-2)" },
 };
-const CONFIGURACAO_GRAFICO_IDADE: ChartConfig = {
-  quantidade: { label: "Ordens", color: "var(--chart-1)" },
-};
+const FAIXAS_IDADE_PENDENCIAS = [
+  { chave: "hoje", nome: "Hoje" },
+  { chave: "umDia", nome: "0–1 dia" },
+  { chave: "doisTresDias", nome: "1–3 dias" },
+  { chave: "quatroSeteDias", nome: "3–7 dias" },
+  { chave: "oitoQuinzeDias", nome: "7–15 dias" },
+  { chave: "dezesseisTrintaDias", nome: "15–30 dias" },
+  { chave: "maisTrintaDias", nome: "> 30 dias" },
+] as const;
 const CONFIGURACAO_GRAFICO_PEDIDOS: ChartConfig = {
   quantidade: { label: "Pedidos", color: "var(--chart-1)" },
   valor: { label: "Valor total", color: "var(--chart-2)" },
@@ -97,15 +105,6 @@ const CORES_GRAFICO_STATUS: Record<string, string> = {
   "6": "#38bdf8",
   "7": "#cbd5e1",
 };
-const FAIXAS_IDADE_ORDENS = [
-  { id: "hoje", nome: "Hoje (até 24h)", rotulo: "Hoje" },
-  { id: "24-48-horas", nome: "24–48 horas", rotulo: "24–48h" },
-  { id: "48-72-horas", nome: "48–72 horas", rotulo: "48–72h" },
-  { id: "72-horas-4-dias", nome: "72h–4 dias", rotulo: "72h–4d" },
-  { id: "4-15-dias", nome: "4–15 dias", rotulo: "4–15d" },
-  { id: "16-30-dias", nome: "16–30 dias", rotulo: "16–30d" },
-  { id: "mais-30-dias", nome: "Mais de 30 dias", rotulo: ">30d" },
-] as const;
 const CARTOES_STATUS = [
   {
     id: "1",
@@ -194,7 +193,7 @@ const SECOES_DETALHES_DASHBOARD = [
       {
         titulo: "Ordens por tempo de criação",
         descricao:
-          "Agrupa as ordens em faixas de idade, das criadas nas últimas 24 horas às mais antigas, usando a data de criação.",
+          "Agrupa as ordens pela data de criação (dataHora), considerando a data atual de Fortaleza. Cada ordem é contada em uma única faixa de idade, incluindo Hoje, e o painel mostra o percentual por faixa e a quantidade e o percentual por tipo de ordem.",
       },
       {
         titulo: "Estado do destinatário do cliente",
@@ -274,7 +273,7 @@ function corIndicadorProduto(categoria: ProdutoMaisSaidas["categoria"]): string 
   return "bg-muted-foreground";
 }
 
-function horasDesdeCriacao(dataHora?: string): number | undefined {
+function obterDataCriacaoValida(dataHora?: string): string | undefined {
   const data = dataHora?.match(
     /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?$/,
   );
@@ -299,31 +298,26 @@ function horasDesdeCriacao(dataHora?: string): number | undefined {
     return undefined;
   }
 
-  const agoraFortaleza = new Intl.DateTimeFormat("en-US", {
+  return `${data[1]}-${data[2]}-${data[3]}`;
+}
+
+function obterDataAtualFortaleza(): string {
+  const partes = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Fortaleza",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  })
-    .formatToParts(new Date())
-    .reduce<Record<string, number>>((partes, { type, value }) => {
-      if (type !== "literal") partes[type] = Number(value);
-      return partes;
-    }, {});
-  const instanteAtual = Date.UTC(
-    agoraFortaleza["year"]!,
-    agoraFortaleza["month"]! - 1,
-    agoraFortaleza["day"]!,
-    agoraFortaleza["hour"]!,
-    agoraFortaleza["minute"]!,
-    agoraFortaleza["second"]!,
-  );
-  const idadeEmHoras = Math.floor((instanteAtual - instanteOrdem) / 3_600_000);
-  return idadeEmHoras >= 0 ? idadeEmHoras : undefined;
+  }).formatToParts(new Date());
+  const data = Object.fromEntries(partes.map(({ type, value }) => [type, value]));
+  return `${data["year"]}-${data["month"]}-${data["day"]}`;
+}
+
+function diasDesdeCriacao(dataCriacao: string, dataHoje: string): number {
+  const [anoCriacao, mesCriacao, diaCriacao] = dataCriacao.split("-").map(Number);
+  const [anoHoje, mesHoje, diaHoje] = dataHoje.split("-").map(Number);
+  const instanteCriacao = Date.UTC(anoCriacao!, mesCriacao! - 1, diaCriacao!);
+  const instanteHoje = Date.UTC(anoHoje!, mesHoje! - 1, diaHoje!);
+  return Math.floor((instanteHoje - instanteCriacao) / 86_400_000);
 }
 
 type ReabastecimentoPorSetor = {
@@ -680,30 +674,53 @@ export function PainelModulo({
     statusSelecionados.length > 0
       ? ordens.filter((ordem) => statusSelecionados.includes(ordem.statusId ?? ""))
       : ordens;
-  const ordensPorIdade = FAIXAS_IDADE_ORDENS.map((faixa) => ({
+  const dataHoje = obterDataAtualFortaleza();
+  const pendenciasPorFaixa: FaixaOrdemPorIdade[] = FAIXAS_IDADE_PENDENCIAS.map((faixa) => ({
     ...faixa,
     quantidade: 0,
+    percentual: 0,
+    quantidadesPorTipo: Object.fromEntries(TIPOS_ORDEM_PADRAO_DASHBOARD.map((id) => [id, 0])),
   }));
-  for (const ordem of ordensVisiveis) {
-    const idade = horasDesdeCriacao(ordem.dataHora);
-    if (idade === undefined) continue;
-    const dias = Math.floor(idade / 24);
-    const faixaId =
-      idade < 24
-        ? "hoje"
-        : idade < 48
-          ? "24-48-horas"
-          : idade < 72
-            ? "48-72-horas"
-            : dias < 4
-              ? "72-horas-4-dias"
-              : dias <= 15
-                ? "4-15-dias"
-                : dias <= 30
-                  ? "16-30-dias"
-                  : "mais-30-dias";
-    const faixa = ordensPorIdade.find(({ id }) => id === faixaId);
-    if (faixa) faixa.quantidade += 1;
+  let totalOrdensComData = 0;
+  let totalSemData = 0;
+  const ordensHistorico = ordensVisiveis.filter((ordem) =>
+    TIPOS_ORDEM_PADRAO_DASHBOARD.some((id) => id === ordem.tipoOrdem?.id),
+  );
+  for (const ordem of ordensHistorico) {
+    const dataCriacao = obterDataCriacaoValida(ordem.dataHora);
+    if (dataCriacao && dataCriacao > dataHoje) continue;
+    if (dataCriacao) {
+      const dias = diasDesdeCriacao(dataCriacao, dataHoje);
+      const chaveFaixa =
+        dataCriacao === dataHoje
+          ? "hoje"
+          : dias <= 1
+            ? "umDia"
+            : dias <= 3
+              ? "doisTresDias"
+              : dias <= 7
+                ? "quatroSeteDias"
+                : dias <= 15
+                  ? "oitoQuinzeDias"
+                  : dias <= 30
+                    ? "dezesseisTrintaDias"
+                    : "maisTrintaDias";
+      const faixa = pendenciasPorFaixa.find(({ chave }) => chave === chaveFaixa);
+      if (!faixa) {
+        throw new Error(`Faixa de idade não configurada: ${chaveFaixa}`);
+      }
+      faixa.quantidade += 1;
+      const tipoId = ordem.tipoOrdem?.id;
+      if (tipoId && faixa.quantidadesPorTipo[tipoId] !== undefined) {
+        faixa.quantidadesPorTipo[tipoId] += 1;
+      }
+      totalOrdensComData += 1;
+    } else {
+      totalSemData += 1;
+    }
+  }
+  for (const faixa of pendenciasPorFaixa) {
+    faixa.percentual = totalOrdensComData > 0 ? (faixa.quantidade / totalOrdensComData) * 100 : 0;
   }
   const statusPedidosVisiveis =
     statusSelecionados.length > 0
@@ -953,10 +970,16 @@ export function PainelModulo({
 
         {exibirGraficos && (
           <section
-            className="grid gap-3 xl:grid-cols-[repeat(15,minmax(0,1fr))] xl:grid-rows-[23vh_48vh] xl:gap-2 2xl:grid-rows-[23vh_48vh]"
+            className="grid gap-3 xl:grid-cols-[repeat(20,minmax(0,1fr))] xl:grid-rows-[23vh_48vh] xl:gap-2 2xl:grid-rows-[23vh_48vh]"
             aria-label="Indicadores do dashboard"
           >
-            <div className="panel order-4 min-w-0 overflow-hidden p-3 lg:p-4 xl:order-1 xl:col-span-4 xl:col-start-1 xl:row-start-1 xl:h-[23vh] 2xl:order-1 2xl:col-start-1 2xl:h-[23vh]">
+            <GraficoOrdensPorIdade
+              faixas={pendenciasPorFaixa}
+              totalOrdens={totalOrdensComData}
+              totalSemData={totalSemData}
+            />
+
+            <div className="panel order-1 min-w-0 overflow-hidden p-3 lg:p-4 xl:order-1 xl:col-span-5 xl:col-start-1 xl:row-start-1 xl:h-[23vh] 2xl:order-1 2xl:col-start-1 2xl:h-[23vh]">
               <h2 className="mb-2 text-lg font-semibold text-foreground">Pedidos por status</h2>
               {statusPedidosVisiveis.length > 0 ? (
                 <div className="grid h-[220px] min-h-0 grid-cols-[minmax(112px,0.85fr)_minmax(0,1.15fr)] items-center gap-1 overflow-hidden sm:h-[250px] sm:gap-2 2xl:h-[15vh]">
@@ -1025,10 +1048,10 @@ export function PainelModulo({
                           {nomeStatusResumido(status.nome)}
                         </span>
                         <span
-                          className="truncate text-xs leading-4 text-muted-foreground sm:text-sm 2xl:text-xs 2xl:leading-tight"
-                          title={formatarValorCompacto(status.valor)}
+                          className="truncate text-[10px] leading-tight text-muted-foreground sm:text-xs 2xl:text-[10px]"
+                          title={formatarMoeda(status.valor)}
                         >
-                          {formatarValorCompacto(status.valor)}
+                          {formatarMoeda(status.valor)}
                         </span>
                         <span className="pl-1 text-xl font-bold leading-6 tabular-nums text-foreground sm:text-2xl 2xl:text-[15px] 2xl:leading-tight">
                           {formatarInteiro(status.quantidade)}
@@ -1044,7 +1067,7 @@ export function PainelModulo({
               )}
             </div>
 
-            <div className="panel order-7 min-w-0 overflow-hidden p-3 lg:p-4 xl:order-3 xl:col-span-4 xl:col-start-8 xl:row-start-1 xl:h-[23vh] 2xl:order-3 2xl:row-start-1 2xl:h-[23vh]">
+            <div className="panel order-3 min-w-0 overflow-hidden p-3 lg:p-4 xl:order-3 xl:col-span-5 xl:col-start-9 xl:row-start-1 xl:h-[23vh] 2xl:order-3 2xl:row-start-1 2xl:h-[23vh]">
               <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <h2 className="text-lg font-semibold text-foreground">Evolução das Ordens</h2>
                 <span className="text-xs text-muted-foreground">últimos 7 dias</span>
@@ -1170,10 +1193,23 @@ export function PainelModulo({
 
             <DistribuicaoEstados estados={estadosDestinatarioVisiveis} />
 
-            <div className="panel order-5 min-w-0 p-3 lg:p-4 xl:order-2 xl:col-span-3 xl:col-start-5 xl:row-start-1 xl:h-[23vh] 2xl:order-2 2xl:row-start-1 2xl:h-[23vh] 2xl:overflow-hidden">
-              <h2 className="mb-2 text-lg font-semibold text-foreground">
-                Reabastecimento por setor
-              </h2>
+            <div className="panel order-2 min-w-0 p-3 lg:p-4 xl:order-2 xl:col-span-3 xl:col-start-6 xl:row-start-1 xl:h-[23vh] 2xl:order-2 2xl:row-start-1 2xl:h-[23vh] 2xl:overflow-hidden">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <h2 className="text-lg font-semibold text-foreground">Reabastecimento por setor</h2>
+                <div
+                  className="flex items-center gap-3 text-xs text-muted-foreground"
+                  aria-label="Legenda das categorias de produto"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <span aria-hidden="true" className="size-2.5 rounded-full bg-sky-400" />
+                    Peça
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span aria-hidden="true" className="size-2.5 rounded-full bg-orange-400" />
+                    Produto
+                  </span>
+                </div>
+              </div>
               {reabastecimentoFunil.length > 0 ? (
                 <ChartContainer
                   config={CONFIGURACAO_GRAFICO_REABASTECIMENTO}
@@ -1188,8 +1224,21 @@ export function PainelModulo({
                             <div className="grid gap-1">
                               <span>{formatarInteiro(Number(valor))} posições bloqueadas</span>
                               <span className="text-muted-foreground">
-                                Peça {formatarInteiro(Number(item.payload.peca))} · Produto{" "}
-                                {formatarInteiro(Number(item.payload.produto))}
+                                <span className="inline-flex items-center gap-1">
+                                  <span
+                                    aria-hidden="true"
+                                    className="size-2 rounded-full bg-sky-400"
+                                  />
+                                  Peça {formatarInteiro(Number(item.payload.peca))}
+                                </span>
+                                <span className="mx-2">·</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span
+                                    aria-hidden="true"
+                                    className="size-2 rounded-full bg-orange-400"
+                                  />
+                                  Produto {formatarInteiro(Number(item.payload.produto))}
+                                </span>
                               </span>
                             </div>
                           )}
@@ -1243,66 +1292,7 @@ export function PainelModulo({
               )}
             </div>
 
-            <div className="panel order-6 min-w-0 p-3 lg:p-4 xl:order-4 xl:col-span-4 xl:col-start-12 xl:row-start-1 xl:h-[23vh] 2xl:order-4 2xl:row-start-1 2xl:h-[23vh] 2xl:overflow-hidden">
-              <div className="mb-1">
-                <h2 className="text-lg font-semibold text-foreground">
-                  Ordens por tempo de criação
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Das mais recentes às mais antigas · baseado na dataHora da ordem
-                </p>
-              </div>
-              <ChartContainer
-                config={CONFIGURACAO_GRAFICO_IDADE}
-                className="h-[180px] aspect-auto sm:h-[200px] 2xl:h-[15vh]"
-              >
-                <BarChart data={ordensPorIdade} margin={{ top: 22, right: 4, left: 0, bottom: 8 }}>
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.35} />
-                  <XAxis
-                    dataKey="rotulo"
-                    interval={0}
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fontSize: 11 }}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tickFormatter={(valor: number) =>
-                      new Intl.NumberFormat("pt-BR", { notation: "compact" }).format(valor)
-                    }
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fontSize: 11 }}
-                  />
-                  <ChartTooltip
-                    cursor={false}
-                    content={
-                      <ChartTooltipContent
-                        labelFormatter={(_, payload) => payload[0]?.payload.nome}
-                        formatter={(valor) => `${formatarInteiro(Number(valor))} ordens`}
-                      />
-                    }
-                  />
-                  <Bar
-                    dataKey="quantidade"
-                    name="Ordens"
-                    fill="var(--color-quantidade)"
-                    radius={[7, 7, 0, 0]}
-                  >
-                    <LabelList
-                      dataKey="quantidade"
-                      position="top"
-                      formatter={(quantidade: number) => formatarInteiro(quantidade)}
-                      fill="var(--foreground)"
-                      fontSize={12}
-                      fontWeight={600}
-                    />
-                  </Bar>
-                </BarChart>
-              </ChartContainer>
-            </div>
-
-            <div className="panel order-1 min-w-0 p-3 lg:p-4 xl:order-5 xl:col-span-4 xl:col-start-1 xl:row-start-2 xl:h-[48vh] xl:overflow-hidden 2xl:order-6 2xl:h-[48vh]">
+            <div className="panel order-5 min-w-0 p-3 lg:p-4 xl:order-5 xl:col-span-6 xl:col-start-1 xl:row-start-2 xl:h-[48vh] xl:overflow-hidden 2xl:order-5 2xl:h-[48vh]">
               <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="flex items-center gap-3">
@@ -1423,7 +1413,7 @@ export function PainelModulo({
               </div>
             </div>
 
-            <div className="panel order-2 min-w-0 p-3 lg:p-4 xl:order-6 xl:col-span-5 xl:col-start-5 xl:row-start-2 xl:h-[48vh] xl:overflow-hidden 2xl:order-5 2xl:col-start-5 2xl:h-[48vh]">
+            <div className="panel order-6 min-w-0 p-3 lg:p-4 xl:order-6 xl:col-span-6 xl:col-start-7 xl:row-start-2 xl:h-[48vh] xl:overflow-hidden 2xl:order-6 2xl:col-start-7 2xl:h-[48vh]">
               <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between 2xl:flex-col 2xl:items-stretch">
                 <div className="flex items-center gap-3">
                   <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">

@@ -1,5 +1,5 @@
-import brazilMap from "@svg-maps/brazil";
 import { useEffect, useRef, useState } from "react";
+import brazilMap from "@svg-maps/brazil";
 
 export type EstadoDestinatario = {
   uf: string;
@@ -7,6 +7,7 @@ export type EstadoDestinatario = {
   quantidade: number;
   valor: number;
   valorFrete: number;
+  quantidadeComFrete: number;
 };
 
 const CORES_MAPA = ["#17345d", "#1d4e89", "#2673c9", "#4799ef", "#8bc5ff"];
@@ -45,6 +46,7 @@ export function DistribuicaoEstados({ estados }: { estados: EstadoDestinatario[]
   const quantidadesPorUf = new Map(estados.map((estado) => [estado.uf.toUpperCase(), estado]));
   const totalPedidos = estados.reduce((total, estado) => total + estado.quantidade, 0);
   const totalFrete = estados.reduce((total, estado) => total + valorFinito(estado.valorFrete), 0);
+  const pedidosComFrete = estados.reduce((total, estado) => total + estado.quantidadeComFrete, 0);
   const maximoFrete = Math.max(0, ...estados.map((estado) => valorFinito(estado.valorFrete)));
   const maximo = Math.max(0, ...estados.map((estado) => estado.quantidade));
   const maioresEstados = [...estados]
@@ -70,7 +72,7 @@ export function DistribuicaoEstados({ estados }: { estados: EstadoDestinatario[]
 
   return (
     <section
-      className="panel order-3 flex min-w-0 flex-col p-3 lg:p-4 xl:order-7 xl:col-span-6 xl:col-start-10 xl:row-start-2 xl:row-span-1 xl:h-[48vh] xl:overflow-hidden 2xl:order-7"
+      className="panel order-7 flex min-w-0 flex-col p-3 lg:p-4 xl:order-7 xl:col-span-8 xl:col-start-13 xl:row-start-2 xl:row-span-1 xl:h-[48vh] xl:overflow-hidden 2xl:order-7 2xl:col-start-13"
       aria-label="Distribuição pelo estado do destinatário do cliente"
     >
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
@@ -79,7 +81,7 @@ export function DistribuicaoEstados({ estados }: { estados: EstadoDestinatario[]
             Estado do destinatário do cliente
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Distribuição de ordens e valor do frete
+            Frete informado nas ordens; o ranking mostra o valor dos pedidos por estado
           </p>
         </div>
         <div className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-right font-semibold tabular-nums text-foreground sm:px-4">
@@ -87,13 +89,17 @@ export function DistribuicaoEstados({ estados }: { estados: EstadoDestinatario[]
             {formatarQuantidade.format(totalPedidos)} ordens mapeadas
           </p>
           <p className="text-base text-primary sm:text-lg">
-            Frete: {formatadorValorCompacto.format(totalFrete)}
+            Frete informado: {formatadorValorCompacto.format(totalFrete)}
+          </p>
+          <p className="text-[10px] text-muted-foreground sm:text-xs">
+            Em {formatarQuantidade.format(pedidosComFrete)} de{" "}
+            {formatarQuantidade.format(totalPedidos)} ordens
           </p>
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1 items-stretch gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(200px,0.8fr)]">
-        <div className="flex h-[200px] min-w-0 items-center justify-center sm:h-[230px] lg:h-[260px] xl:h-[34vh]">
+      <div className="grid min-h-0 flex-1 items-stretch gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(200px,0.8fr)] xl:grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_minmax(180px,0.8fr)]">
+        <div className="flex h-[200px] min-w-0 items-center justify-center sm:h-[230px] lg:h-[260px] xl:h-[20vh] 2xl:h-[34vh]">
           <svg
             ref={mapaRef}
             viewBox={brazilMap.viewBox}
@@ -152,8 +158,9 @@ export function DistribuicaoEstados({ estados }: { estados: EstadoDestinatario[]
         <div className="flex min-w-0 flex-col">
           <div className="flex h-full min-w-0 flex-col rounded-xl border border-border/70 bg-background/30 p-3 sm:p-4">
             <h3 className="mb-3 text-base font-semibold uppercase tracking-wide text-muted-foreground sm:text-lg 2xl:text-base">
-              Top 5 estados
+              Top 5 estados por quantidade
             </h3>
+            <p className="mb-2 text-xs text-muted-foreground">Valor dos pedidos (não é frete)</p>
             {maioresEstados.length > 0 ? (
               <ol className="flex min-h-0 flex-1 flex-col justify-evenly gap-1 overflow-y-auto">
                 {maioresEstados.map((estado) => (

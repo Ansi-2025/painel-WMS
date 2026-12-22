@@ -1,15 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { paraNumero, type OrdemWMS } from "./wms-api";
-import {
-  ARMAZEM_BRANCO01_ID,
-  STATUS_ORDEM,
-  STATUS_ORDEM_OPERACIONAIS,
-  TIPOS_ORDEM_PADRAO_DASHBOARD,
-} from "./wms-parameters";
+import { ARMAZEM_BRANCO01_ID, TIPO_ORDEM } from "./wms-parameters";
 import { ConsultaEshipSchema, type ConsultaEship } from "./wms-config";
 import { PRODUCT_IMAGE_LINKS } from "./product-image-links.generated";
-import { exigirAcessoDashboard, exigirSessao } from "@/lib/server/auth.server";
+import { exigirSessao } from "@/lib/server/auth.server";
 
 const TIMEOUT_REQUISICAO_ESHIP_MS = 30_000;
 const TIMEOUT_ENDERECAMENTO_ESHIP_MS = 60_000;
@@ -133,12 +128,16 @@ type OrdemEship = Omit<OrdemWMS, "dataHora"> & {
 type OrdemDetalhadaEship = {
   id?: number | string;
   idStatus?: number | string;
+  idTipoOrdem?: number | string;
+  idTipo?: number | string;
   dataHora?: DataHoraEship;
   valorTotal?: number | string;
   infos?: {
     valordaordem?: string | number;
   };
   status?: { id?: number | string; descricao?: string };
+  tipoOrdem?: { id?: number | string; descricao?: string } | number | string;
+  tipo?: { id?: number | string; descricao?: string } | number | string;
   produtosOrdem?: ProdutoOrdemEship[];
   enderecoDestinatario?: {
     municipio?: {
@@ -148,8 +147,12 @@ type OrdemDetalhadaEship = {
   ordem?: {
     id?: number | string;
     idStatus?: number | string;
+    idTipoOrdem?: number | string;
+    idTipo?: number | string;
     dataHora?: DataHoraEship;
     status?: { id?: number | string; descricao?: string };
+    tipoOrdem?: { id?: number | string; descricao?: string } | number | string;
+    tipo?: { id?: number | string; descricao?: string } | number | string;
     produtosOrdem?: ProdutoOrdemEship[];
     enderecoDestinatario?: {
       municipio?: {
@@ -296,14 +299,6 @@ export type EnderecamentoWms = {
 };
 
 const progressoEnderecamentoPorRequisicao = new Map<string, ProgressoEnderecamentoWms>();
-const CONSULTA_ENDERECAMENTO_REQUEST_SCHEMA = z.object({
-  requestId: z.string().uuid(),
-});
-const CONSULTA_ITENS_ENDERECO_SCHEMA = z.object({
-  posicaoId: z.string().trim().min(1).max(255),
-  codigoPosicao: z.string().trim().min(1).max(255).optional(),
-});
-
 function salvarProgressoEnderecamento(progresso: ProgressoEnderecamentoWms): void {
   progressoEnderecamentoPorRequisicao.set(progresso.requestId, progresso);
 }
@@ -667,6 +662,25 @@ function obterStatusOrdem(ordem: OrdemDetalhadaEship): { id: string; nome?: stri
   };
 }
 
+function obterTipoOrdem(
+  ordem: OrdemDetalhadaEship,
+): NonNullable<OrdemWMS["tipoOrdem"]> | undefined {
+  const tipo = ordem.tipoOrdem ?? ordem.tipo ?? ordem.ordem?.tipoOrdem ?? ordem.ordem?.tipo;
+  const idInformado =
+    (typeof tipo === "object" && tipo !== null ? tipo.id : tipo) ??
+    ordem.idTipoOrdem ??
+    ordem.idTipo ??
+    ordem.ordem?.idTipoOrdem ??
+    ordem.ordem?.idTipo;
+  if (idInformado === undefined || idInformado === null) return undefined;
+  const id = String(idInformado);
+  const nomeInformado =
+    typeof tipo === "object" && tipo !== null ? tipo.descricao?.trim() : undefined;
+  const nome =
+    nomeInformado || TIPO_ORDEM.find((item) => item.id === id)?.descricao || `Tipo ${id}`;
+  return nome ? { id, nome } : undefined;
+}
+
 function obterEstadoDestinatario(
   ordem: OrdemDetalhadaEship,
 ): NonNullable<OrdemWMS["estadoDestinatario"]> | undefined {
@@ -714,7 +728,7 @@ function obterUltimosSeteDiasFortaleza(): EvolucaoOrdem[] {
   });
 }
 
-async function consultarDashboard(consulta: ConsultaEship): Promise<{
+export async function consultarDashboard(consulta: ConsultaEship): Promise<{
   ordens: OrdemWMS[];
   statusPedidos: StatusPedido[];
   evolucaoOrdens: EvolucaoOrdem[];
@@ -723,11 +737,15 @@ async function consultarDashboard(consulta: ConsultaEship): Promise<{
   quantidadeCanceladasHoje: number;
   valorCanceladasHoje: number;
 }> {
-  const parametroStatus = consulta.parametros["statusOrdem"]?.trim();
-  const statusSelecionados = parametroStatus
-    ? new Set(parametroStatus.match(/\d+/g) ?? [])
-    : new Set(STATUS_ORDEM_OPERACIONAIS.map(({ id }) => id));
-  const status = STATUS_ORDEM.filter(({ id }) => statusSelecionados.has(id));
+  const {
+    obterStatusSelecionadosDashboard,
+    criarConsultaBaseDashboard,
+    criarConsultaDetalhadaDashboard,
+    criarConsultaCanceladasDashboard,
+    criarConsultaOcupacaoDashboard,
+  } = await import("@/features/dashboard/filtros");
+  const status = obterStatusSelecionadosDashboard(consulta);
+  const statusSelecionados = new Set(status.map(({ id }) => id));
   if (status.length === 0) {
     return {
       ordens: [],
@@ -740,41 +758,11 @@ async function consultarDashboard(consulta: ConsultaEship): Promise<{
     };
   }
 
-  const consultaDashboard: ConsultaEship = {
-    ...consulta,
-    parametros: {
-      ...consulta.parametros,
-      ["armazem"]: ARMAZEM_BRANCO01_ID,
-      ["statusOrdem"]: `[${status.map(({ id }) => id).join(",")}]`,
-      ["tipoOrdem"]:
-        consulta.parametros["tipoOrdem"] ?? `[${TIPOS_ORDEM_PADRAO_DASHBOARD.join(",")}]`,
-    },
-  };
-  const incrementarConfigurado = consultaDashboard.parametros["incrementar"]?.match(/\d+/g) ?? [];
-  const consultaDetalhada: ConsultaEship = {
-    ...consultaDashboard,
-    parametros: {
-      ...consultaDashboard.parametros,
-      ["incrementar"]: `[${[...new Set([...incrementarConfigurado, "75", "80", "91"])].join(",")}]`,
-    },
-  };
+  const consultaDashboard = criarConsultaBaseDashboard(consulta, status);
+  const consultaDetalhada = criarConsultaDetalhadaDashboard(consultaDashboard);
   const intervaloHoje = obterIntervaloHojeFortaleza();
-  const consultaCanceladasHoje: ConsultaEship = {
-    ...consultaDashboard,
-    parametros: {
-      ...consultaDashboard.parametros,
-      ["statusOrdem"]: "[10]",
-      ["dataHoraInicialAtualizacao"]: intervaloHoje.inicio,
-      ["dataHoraFinalAtualizacao"]: intervaloHoje.fim,
-    },
-  };
-  const consultaOcupacao: ConsultaEship = {
-    funcao: "webServiceGetOcupacaoProduto",
-    parametros: {
-      ["armazem"]: ARMAZEM_BRANCO01_ID,
-      ["statusOcupacao"]: "[3]",
-    },
-  };
+  const consultaCanceladasHoje = criarConsultaCanceladasDashboard(consultaDashboard, intervaloHoje);
+  const consultaOcupacao = criarConsultaOcupacaoDashboard();
   const [resultadoInfos, ordensDetalhadas, resultadoCanceladasHoje, ocupacoesProduto] =
     await Promise.all([
       consultarEship(consultaDashboard),
@@ -825,6 +813,7 @@ async function consultarDashboard(consulta: ConsultaEship): Promise<{
   const quantidadeCanceladasHoje = ordensCanceladasHoje.length;
 
   const statusPorOrdem = new Map<string, { id: string; nome?: string }>();
+  const tipoPorOrdem = new Map<string, NonNullable<OrdemWMS["tipoOrdem"]>>();
   const dataHoraPorOrdem = new Map<string, string>();
   const estadoDestinatarioPorOrdem = new Map<string, NonNullable<OrdemWMS["estadoDestinatario"]>>();
   const contagemPorStatus = new Map<string, number>();
@@ -839,6 +828,8 @@ async function consultarDashboard(consulta: ConsultaEship): Promise<{
     if (identificador === undefined || !statusOrdem || !statusSelecionados.has(statusOrdem.id))
       continue;
     statusPorOrdem.set(String(identificador), statusOrdem);
+    const tipoOrdem = obterTipoOrdem(ordem);
+    if (tipoOrdem) tipoPorOrdem.set(String(identificador), tipoOrdem);
     const dataHora = normalizarDataHora(ordem.dataHora ?? ordem.ordem?.dataHora);
     if (dataHora) dataHoraPorOrdem.set(String(identificador), dataHora);
     const estadoDestinatario = obterEstadoDestinatario(ordem);
@@ -914,12 +905,14 @@ async function consultarDashboard(consulta: ConsultaEship): Promise<{
   const ordensComStatus = ordensComValor.map((ordem) => {
     const identificador = String(ordem.ordem);
     const statusOrdem = statusPorOrdem.get(identificador);
+    const tipoOrdem = tipoPorOrdem.get(identificador);
     const dataHora = dataHoraPorOrdem.get(identificador) ?? ordem.dataHora;
     const estadoDestinatario = estadoDestinatarioPorOrdem.get(identificador);
     return {
       ...ordem,
       ...(dataHora ? { dataHora } : {}),
       ...(statusOrdem ? { statusId: statusOrdem.id } : {}),
+      ...(tipoOrdem ? { tipoOrdem } : {}),
       ...(estadoDestinatario ? { estadoDestinatario } : {}),
     };
   });
@@ -940,15 +933,9 @@ async function consultarDashboard(consulta: ConsultaEship): Promise<{
   };
 }
 
-async function consultarDadosEvolucaoOrdens(consulta: ConsultaEship): Promise<EvolucaoOrdem[]> {
-  const parametrosEvolucao = {
-    ["incluirInfo"]: "true",
-    ["armazem"]: ARMAZEM_BRANCO01_ID,
-    ["statusOrdem"]: "[1,2,3,4,5,6,7,8]",
-    ["tipoOrdem"]:
-      consulta.parametros["tipoOrdem"] ?? `[${TIPOS_ORDEM_PADRAO_DASHBOARD.join(",")}]`,
-    ["periodoLancamento"]: "7",
-  };
+export async function consultarDadosEvolucaoOrdens(): Promise<EvolucaoOrdem[]> {
+  const { obterParametrosEvolucaoDashboard } = await import("@/features/dashboard/filtros");
+  const parametrosEvolucao = obterParametrosEvolucaoDashboard();
   const consultaDatasEvolucao: ConsultaEship = {
     funcao: "webServiceGetOrdem",
     parametros: { ...parametrosEvolucao, ["incrementar"]: "[75]" },
@@ -990,7 +977,7 @@ async function consultarDadosEvolucaoOrdens(consulta: ConsultaEship): Promise<Ev
   return evolucaoOrdens;
 }
 
-async function consultarEnderecamentoPosicoes(requestId: string): Promise<EnderecamentoWms> {
+export async function consultarEnderecamentoPosicoes(requestId: string): Promise<EnderecamentoWms> {
   const consulta: ConsultaEship = {
     funcao: "webServiceGetEnderecamento",
     parametros: {
@@ -1144,7 +1131,7 @@ async function consultarEnderecamentoPosicoes(requestId: string): Promise<Endere
   };
 }
 
-async function consultarOcupacoesDeposito(requestId: string): Promise<OcupacoesDepositoWms> {
+export async function consultarOcupacoesDeposito(requestId: string): Promise<OcupacoesDepositoWms> {
   const consulta: ConsultaEship = {
     funcao: "webServiceGetOcupacaoProduto",
     parametros: {
@@ -1285,7 +1272,7 @@ async function consultarOcupacoesDeposito(requestId: string): Promise<OcupacoesD
   };
 }
 
-async function consultarItensEndereco(
+export async function consultarItensEndereco(
   posicaoId: string,
   codigoPosicao?: string,
 ): Promise<ItemEnderecoArmazem[]> {
@@ -1389,19 +1376,11 @@ async function consultarItensEndereco(
   });
 }
 
-async function consultarIntegracaoDoDia(
+export async function consultarIntegracaoDoDia(
   consulta: ConsultaEship,
 ): Promise<{ quantidadeIntegradasHoje: number; valorIntegradasHoje: number }> {
-  const consultaIntegracoes: ConsultaEship = {
-    funcao: consulta.funcao,
-    parametros: {
-      incluirInfo: "true",
-      armazem: ARMAZEM_BRANCO01_ID,
-      statusOrdem: "[6,5,8,4,7,3,2,1,10]",
-      tipoOrdem: "[12,10,20,14,4,13,6,2]",
-      periodoLancamento: "10004",
-    },
-  };
+  const { criarConsultaIntegracaoDiaDashboard } = await import("@/features/dashboard/filtros");
+  const consultaIntegracoes = criarConsultaIntegracaoDiaDashboard(consulta);
   const resultado = await consultarEship(consultaIntegracoes);
   const ordensIntegradasHoje = [
     ...new Map(resultado.ordens.map((ordem) => [String(ordem.ordem), ordem])).values(),
@@ -1423,21 +1402,7 @@ export const consultarWms = createServerFn({ method: "POST" })
     return consultarEship(data);
   });
 
-export const consultarDashboardWms = createServerFn({ method: "POST" })
-  .validator((data) => ConsultaEshipSchema.parse(data))
-  .handler(async ({ data }) => {
-    await exigirAcessoDashboard();
-    return consultarDashboard(data);
-  });
-
-export const consultarEvolucaoOrdensWms = createServerFn({ method: "POST" })
-  .validator((data) => ConsultaEshipSchema.parse(data))
-  .handler(async ({ data }) => {
-    await exigirAcessoDashboard();
-    return consultarDadosEvolucaoOrdens(data);
-  });
-
-function prepararProgressoEnderecamento(requestId: string): void {
+export function prepararProgressoEnderecamento(requestId: string): void {
   if (progressoEnderecamentoPorRequisicao.has(requestId)) return;
   for (const [id, progresso] of progressoEnderecamentoPorRequisicao) {
     if (progresso.concluido && id !== requestId) progressoEnderecamentoPorRequisicao.delete(id);
@@ -1462,14 +1427,6 @@ function prepararProgressoEnderecamento(requestId: string): void {
   });
 }
 
-export const consultarEnderecamentoPosicoesWms = createServerFn({ method: "POST" })
-  .validator((data) => CONSULTA_ENDERECAMENTO_REQUEST_SCHEMA.parse(data))
-  .handler(async ({ data }) => {
-    await exigirSessao();
-    prepararProgressoEnderecamento(data.requestId);
-    return consultarEnderecamentoPosicoes(data.requestId);
-  });
-
 const STATUS_PLANO_INVENTARIO: Record<string, string> = {
   "1": "Gerado",
   "2": "Em contagem",
@@ -1481,7 +1438,7 @@ const STATUS_PLANO_INVENTARIO: Record<string, string> = {
   "8": "Cancelado",
 };
 
-async function consultarPainelInventario(): Promise<PainelInventarioWms> {
+export async function consultarPainelInventario(): Promise<PainelInventarioWms> {
   const funcaoPlanos = "webServiceGetPlanoInventario";
   const parametrosBase = {
     incluirInfo: "true",
@@ -1549,13 +1506,30 @@ async function consultarPainelInventario(): Promise<PainelInventarioWms> {
         .map(String),
     ),
   ];
-  const enderecos = idsPosicao.length
-    ? await consultarPaginasEship<EnderecamentoEship>(
+  const lotesIdsPosicao: string[][] = [];
+  let loteIdsPosicao: string[] = [];
+  let tamanhoFiltroPosicao = 2;
+  for (const id of idsPosicao) {
+    const tamanhoAdicao = id.length + (loteIdsPosicao.length ? 1 : 0);
+    if (tamanhoFiltroPosicao + tamanhoAdicao > 255) {
+      lotesIdsPosicao.push(loteIdsPosicao);
+      loteIdsPosicao = [];
+      tamanhoFiltroPosicao = 2;
+    }
+    loteIdsPosicao.push(id);
+    tamanhoFiltroPosicao += id.length + (loteIdsPosicao.length > 1 ? 1 : 0);
+  }
+  if (loteIdsPosicao.length) lotesIdsPosicao.push(loteIdsPosicao);
+
+  const enderecos: EnderecamentoEship[] = [];
+  for (const lote of lotesIdsPosicao) {
+    enderecos.push(
+      ...(await consultarPaginasEship<EnderecamentoEship>(
         {
           funcao: "webServiceGetEnderecamento",
           parametros: {
             armazem: ARMAZEM_BRANCO01_ID,
-            idPosicao: `[${idsPosicao.join(",")}]`,
+            idPosicao: `[${lote.join(",")}]`,
             pagina: "1",
             quantidadeRegistros: "100",
             ordenacao: "1",
@@ -1566,8 +1540,9 @@ async function consultarPainelInventario(): Promise<PainelInventarioWms> {
         undefined,
         TIMEOUT_REQUISICAO_ESHIP_MS,
         2,
-      )
-    : [];
+      )),
+    );
+  }
   const enderecosPorId = new Map(
     enderecos
       .filter((item) => item.posicao?.id !== undefined && item.posicao.id !== null)
@@ -1678,58 +1653,28 @@ async function consultarPainelInventario(): Promise<PainelInventarioWms> {
   };
 }
 
-export const consultarInventarioWms = createServerFn({ method: "POST" }).handler(async () => {
-  await exigirSessao();
-  return consultarPainelInventario();
-});
-
-export const consultarOcupacoesDepositoWms = createServerFn({ method: "POST" })
-  .validator((data) => CONSULTA_ENDERECAMENTO_REQUEST_SCHEMA.parse(data))
-  .handler(async ({ data }) => {
-    await exigirSessao();
-    prepararProgressoEnderecamento(data.requestId);
-    return consultarOcupacoesDeposito(data.requestId);
-  });
-
-export const consultarItensEnderecoWms = createServerFn({ method: "POST" })
-  .validator((data) => CONSULTA_ITENS_ENDERECO_SCHEMA.parse(data))
-  .handler(async ({ data }) => {
-    await exigirSessao();
-    return consultarItensEndereco(data.posicaoId, data.codigoPosicao);
-  });
-
-export const obterProgressoEnderecamentoWms = createServerFn({ method: "POST" })
-  .validator((data) => CONSULTA_ENDERECAMENTO_REQUEST_SCHEMA.parse(data))
-  .handler(async ({ data }) => {
-    await exigirSessao();
-    return (
-      progressoEnderecamentoPorRequisicao.get(data.requestId) ?? {
-        requestId: data.requestId,
-        concluido: false,
-        apis: [
-          {
-            funcao: "webServiceGetEnderecamento",
-            paginasConcluidas: 0,
-            totalPaginas: null,
-            tempoDecorridoMs: 0,
-          },
-          {
-            funcao: "webServiceGetOcupacaoProduto",
-            paginasConcluidas: 0,
-            totalPaginas: null,
-            tempoDecorridoMs: 0,
-          },
-        ],
-      }
-    );
-  });
-
-export const consultarIntegracaoDiaWms = createServerFn({ method: "POST" })
-  .validator((data) => ConsultaEshipSchema.parse(data))
-  .handler(async ({ data }) => {
-    await exigirAcessoDashboard();
-    return consultarIntegracaoDoDia(data);
-  });
+export function obterProgressoEnderecamento(requestId: string): ProgressoEnderecamentoWms {
+  return (
+    progressoEnderecamentoPorRequisicao.get(requestId) ?? {
+      requestId,
+      concluido: false,
+      apis: [
+        {
+          funcao: "webServiceGetEnderecamento",
+          paginasConcluidas: 0,
+          totalPaginas: null,
+          tempoDecorridoMs: 0,
+        },
+        {
+          funcao: "webServiceGetOcupacaoProduto",
+          paginasConcluidas: 0,
+          totalPaginas: null,
+          tempoDecorridoMs: 0,
+        },
+      ],
+    }
+  );
+}
 
 export const consultarFuncao = createServerFn({ method: "POST" })
   .validator((data) => ConsultaEshipSchema.parse(data))

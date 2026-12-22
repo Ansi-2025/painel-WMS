@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { PainelModulo } from "@/components/PainelModulo";
+import { PainelModulo } from "@/features/dashboard";
 import { BarraModulos } from "@/components/BarraModulos";
 import { obterPapelAutenticado } from "@/lib/auth.functions";
 import { consultarFuncao } from "@/lib/wms.functions";

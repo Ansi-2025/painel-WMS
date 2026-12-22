@@ -1,0 +1,1 @@
+export { InventarioModulo } from "./InventarioModulo";

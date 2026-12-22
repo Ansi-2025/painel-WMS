@@ -8,10 +8,11 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { type ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import appCss from "../styles.css?url";
 import { obterPapelAutenticado } from "@/lib/auth.functions";
+import { aplicarTemaPainel, assinarTemaPainel, lerTemaPainel } from "@/lib/wms-config";
 
 function NotFoundComponent() {
   return (
@@ -127,6 +128,12 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => {
+    const atualizarTema = () => aplicarTemaPainel(lerTemaPainel());
+    atualizarTema();
+    return assinarTemaPainel(atualizarTema);
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

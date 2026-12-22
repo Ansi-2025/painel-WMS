@@ -21,6 +21,10 @@ export interface OrdemWMS {
   codigo: string;
   dataHora?: string;
   statusId?: string;
+  tipoOrdem?: {
+    id: string;
+    nome: string;
+  };
   estadoDestinatario?: {
     uf: string;
     nome: string;

@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PainelModulo } from "@/components/PainelModulo";
+import { PainelModulo } from "@/features/dashboard";
 import {
   consultarDashboardWms,
   consultarEvolucaoOrdensWms,
   consultarIntegracaoDiaWms,
-} from "@/lib/wms.functions";
+} from "@/features/dashboard/functions";
 
 export const Route = createFileRoute("/")({
   head: () => ({
