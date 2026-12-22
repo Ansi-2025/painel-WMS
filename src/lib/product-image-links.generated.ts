@@ -11114,7 +11114,7 @@ export const PRODUCT_IMAGE_LINKS: Readonly<Record<string, string>> = {
   "19208220":
     "https://brancomotores.qualyteam.com.br/Documento/doc?codigoDocumento=BRA-CQ-IT005-%400572%403",
   "19208223":
-    "https://brancomotores.qualyteam.com.br/Documento/doc?codigoDocumento=BRA-CQ-IT005-%401113%404",
+    "https://brancomotores.qualyteam.com.br/Documento/doc?codigoDocumento=BRA-+CQ-+ITOO5-%401090%404",
   "19208233":
     "https://brancomotores.qualyteam.com.br/Documento/doc?codigoDocumento=BRA-CQ-IT005-%405603%400",
   "19208235":
@@ -37381,7 +37381,7 @@ export const PRODUCT_IMAGE_LINKS: Readonly<Record<string, string>> = {
   "19208220M":
     "https://brancomotores.qualyteam.com.br/Documento/doc?codigoDocumento=BRA-CQ-IT005-%400572%403",
   "19208223M":
-    "https://brancomotores.qualyteam.com.br/Documento/doc?codigoDocumento=BRA-CQ-IT005-%401113%404",
+    "https://brancomotores.qualyteam.com.br/Documento/doc?codigoDocumento=BRA-+CQ-+ITOO5-%401090%404",
   "19208233M":
     "https://brancomotores.qualyteam.com.br/Documento/doc?codigoDocumento=BRA-CQ-IT005-%405603%400",
   "19208235M":
