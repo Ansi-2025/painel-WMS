@@ -144,7 +144,8 @@ const CARTOES_STATUS = [
     icone: PackageCheck,
   },
 ] as const;
-const IDS_COMBO_STATUS = CARTOES_STATUS.slice(0, 5).map(({ id }) => id);
+const CARTOES_STATUS_CICLO = CARTOES_STATUS.slice(0, 5);
+const IDS_COMBO_STATUS = CARTOES_STATUS_CICLO.map(({ id }) => id);
 const SECOES_DETALHES_DASHBOARD = [
   {
     titulo: "Cartões principais e filtros",
@@ -168,7 +169,7 @@ const SECOES_DETALHES_DASHBOARD = [
       {
         titulo: "Cartões de status",
         descricao:
-          "Mostram a quantidade em cada status. Toque em um status para filtrar ordens, cartões e visualizações relacionadas; toque novamente para remover o filtro.",
+          "Os filtros de status podem ser selecionados para filtrar ordens e visualizações. Ag. Expedição e Embarcado mostram contagens e valores fixos dos pedidos e não participam do ciclo automático.",
       },
     ],
   },
@@ -239,6 +240,88 @@ const formatadorValorCompacto = new Intl.NumberFormat("pt-BR", {
   notation: "compact",
   maximumFractionDigits: 1,
 });
+
+function CartaoStatusFiltro({
+  cartao,
+  quantidade,
+  selecionado,
+  quantidadeSelecionados,
+  aoSelecionar,
+}: {
+  cartao: (typeof CARTOES_STATUS)[number];
+  quantidade: number;
+  selecionado: boolean;
+  quantidadeSelecionados: number;
+  aoSelecionar: () => void;
+}) {
+  const ringSelecionado = selecionado
+    ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
+    : "";
+  const classeCompacta = `group flex min-h-12 min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2 py-1.5 text-left shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:translate-y-0 sm:min-h-14 sm:px-2.5 2xl:min-h-11 ${
+    quantidadeSelecionados > 0 && !selecionado
+      ? "border-border bg-muted/50 text-muted-foreground opacity-55 hover:opacity-90"
+      : `${cartao.estilo} ${ringSelecionado}`
+  }`;
+
+  return (
+    <button
+      type="button"
+      aria-pressed={selecionado}
+      aria-label={`${
+        selecionado
+          ? quantidadeSelecionados > 1
+            ? "Filtrar somente por"
+            : "Remover filtro de"
+          : "Filtrar por"
+      } ${cartao.nome}`}
+      onClick={aoSelecionar}
+      className={classeCompacta}
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        <cartao.icone
+          aria-hidden="true"
+          className="size-4 shrink-0 transition-transform duration-200 group-hover:scale-110 sm:size-[18px]"
+        />
+        <span className="truncate text-[11px] font-semibold leading-tight sm:text-sm 2xl:text-xs">
+          {cartao.nome}
+        </span>
+      </span>
+      <span className="shrink-0 text-base font-bold leading-none tabular-nums sm:text-xl">
+        {formatarInteiro(quantidade)}
+      </span>
+    </button>
+  );
+}
+
+function CartaoStatusResumo({
+  cartao,
+  quantidade,
+  valor,
+}: {
+  cartao: (typeof CARTOES_STATUS)[number];
+  quantidade: number;
+  valor: number;
+}) {
+  return (
+    <div className="panel flex min-w-0 items-center gap-3 p-3 lg:p-3.5 2xl:gap-2 2xl:p-2">
+      <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary lg:size-11">
+        <cartao.icone aria-hidden="true" className="size-5 lg:size-6" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          {cartao.nome}
+        </p>
+        <p className="mt-0.5 break-words text-xl font-bold tabular-nums text-foreground lg:text-2xl">
+          {formatarMoeda(valor)}
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {formatarInteiro(quantidade)} ordens neste status
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function formatarValorCompacto(valor: number): string {
   return formatadorValorCompacto.format(valor);
 }
@@ -644,21 +727,21 @@ export function PainelModulo({
     let indiceStatus = 0;
     let timeout: number;
     const avancarStatus = () => {
-      if (indiceStatus === CARTOES_STATUS.length) {
+      if (indiceStatus === CARTOES_STATUS_CICLO.length) {
         setStatusSelecionados([]);
         indiceStatus += 1;
         timeout = window.setTimeout(avancarStatus, DURACAO_VISAO_GERAL_MS);
         return;
       }
 
-      if (indiceStatus === CARTOES_STATUS.length + 1) {
+      if (indiceStatus === CARTOES_STATUS_CICLO.length + 1) {
         setStatusSelecionados(IDS_COMBO_STATUS);
         indiceStatus = 0;
         timeout = window.setTimeout(avancarStatus, DURACAO_VISAO_GERAL_MS);
         return;
       }
 
-      setStatusSelecionados([CARTOES_STATUS[indiceStatus]!.id]);
+      setStatusSelecionados([CARTOES_STATUS_CICLO[indiceStatus]!.id]);
       indiceStatus += 1;
       timeout = window.setTimeout(avancarStatus, DURACAO_STATUS_MS);
     };
@@ -787,6 +870,20 @@ export function PainelModulo({
             .includes(termoBuscaProduto)),
     )
     .sort((a, b) => b.quantidade - a.quantidade || a.codigo.localeCompare(b.codigo, "pt-BR"));
+  const renderizarCartaoStatus = (cartao: (typeof CARTOES_STATUS)[number]) => (
+    <CartaoStatusFiltro
+      key={cartao.id}
+      cartao={cartao}
+      quantidade={statusPedidos.find((status) => status.id === cartao.id)?.quantidade ?? 0}
+      selecionado={statusSelecionados.includes(cartao.id)}
+      quantidadeSelecionados={statusSelecionados.length}
+      aoSelecionar={() =>
+        setStatusSelecionados((atuais) =>
+          atuais.length === 1 && atuais[0] === cartao.id ? [] : [cartao.id],
+        )
+      }
+    />
+  );
   return (
     <div className="min-h-screen bg-background text-foreground">
       <BarraModulos />
@@ -851,7 +948,7 @@ export function PainelModulo({
 
         {exibirGraficos && (
           <section
-            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6"
             aria-label="Resumo do dashboard"
           >
             <div className="panel flex min-w-0 items-center gap-3 p-3 lg:p-3.5 2xl:gap-2 2xl:p-2">
@@ -882,6 +979,17 @@ export function PainelModulo({
                 <p className="mt-0.5 text-xs text-muted-foreground">Ordens retornados pela API</p>
               </div>
             </div>
+            {CARTOES_STATUS.slice(5).map((cartao) => {
+              const dadosStatus = statusPedidos.find((status) => status.id === cartao.id);
+              return (
+                <CartaoStatusResumo
+                  key={cartao.id}
+                  cartao={cartao}
+                  quantidade={dadosStatus?.quantidade ?? 0}
+                  valor={dadosStatus?.valor ?? 0}
+                />
+              );
+            })}
             <div className="panel flex min-w-0 items-center gap-3 p-3 lg:p-3.5 2xl:gap-2 2xl:p-2">
               <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-destructive/15 text-destructive lg:size-11">
                 <CircleX aria-hidden="true" className="size-5 lg:size-6" />
@@ -911,60 +1019,11 @@ export function PainelModulo({
 
         {exibirGraficos && (
           <section
-            className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2 xl:grid-cols-7"
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2 xl:grid-cols-5"
             role="group"
-            aria-label={
-              statusSelecionados.length > 0
-                ? `Filtrando por ${CARTOES_STATUS.filter(({ id }) =>
-                    statusSelecionados.includes(id),
-                  )
-                    .map(({ nome }) => nome)
-                    .join(", ")}`
-                : "Todos os status ativos"
-            }
+            aria-label="Filtrar ordens por status"
           >
-            {CARTOES_STATUS.map((cartao) => {
-              const quantidade =
-                statusPedidos.find((status) => status.id === cartao.id)?.quantidade ?? 0;
-              const selecionado = statusSelecionados.includes(cartao.id);
-              return (
-                <button
-                  key={cartao.id}
-                  type="button"
-                  aria-pressed={selecionado}
-                  aria-label={`${
-                    selecionado
-                      ? statusSelecionados.length > 1
-                        ? "Filtrar somente por"
-                        : "Remover filtro de"
-                      : "Filtrar por"
-                  } ${cartao.nome}`}
-                  onClick={() =>
-                    setStatusSelecionados((atuais) =>
-                      atuais.length === 1 && atuais[0] === cartao.id ? [] : [cartao.id],
-                    )
-                  }
-                  className={`group flex min-h-12 min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2 py-1.5 text-left shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:translate-y-0 sm:min-h-14 sm:px-2.5 2xl:min-h-11 ${
-                    statusSelecionados.length > 0 && !selecionado
-                      ? "border-border bg-muted/50 text-muted-foreground opacity-55 hover:opacity-90"
-                      : `${cartao.estilo} ${selecionado ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""}`
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <cartao.icone
-                      aria-hidden="true"
-                      className="size-4 shrink-0 transition-transform duration-200 group-hover:scale-110 sm:size-[18px]"
-                    />
-                    <span className="truncate text-[11px] font-semibold leading-tight sm:text-sm 2xl:text-xs">
-                      {cartao.nome}
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-base font-bold leading-none tabular-nums sm:text-xl">
-                    {formatarInteiro(quantidade)}
-                  </span>
-                </button>
-              );
-            })}
+            {CARTOES_STATUS.slice(0, 5).map((cartao) => renderizarCartaoStatus(cartao))}
           </section>
         )}
 
