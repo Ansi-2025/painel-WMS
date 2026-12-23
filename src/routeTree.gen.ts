@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ConfiguracaoRouteImport } from './routes/configuracao'
+import { Route as ControleTvRouteImport } from './routes/controle-tv'
 import { Route as EnderecamentoRouteImport } from './routes/enderecamento'
 import { Route as InventarioRouteImport } from './routes/inventario'
 import { Route as LoginRouteImport } from './routes/login'
@@ -24,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const ConfiguracaoRoute = ConfiguracaoRouteImport.update({
   id: '/configuracao',
   path: '/configuracao',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ControleTvRoute = ControleTvRouteImport.update({
+  id: '/controle-tv',
+  path: '/controle-tv',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EnderecamentoRoute = EnderecamentoRouteImport.update({
@@ -50,6 +56,7 @@ const ModuloIdRoute = ModuloIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/configuracao': typeof ConfiguracaoRoute
+  '/controle-tv': typeof ControleTvRoute
   '/enderecamento': typeof EnderecamentoRoute
   '/inventario': typeof InventarioRoute
   '/login': typeof LoginRoute
@@ -58,6 +65,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/configuracao': typeof ConfiguracaoRoute
+  '/controle-tv': typeof ControleTvRoute
   '/enderecamento': typeof EnderecamentoRoute
   '/inventario': typeof InventarioRoute
   '/login': typeof LoginRoute
@@ -67,6 +75,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/configuracao': typeof ConfiguracaoRoute
+  '/controle-tv': typeof ControleTvRoute
   '/enderecamento': typeof EnderecamentoRoute
   '/inventario': typeof InventarioRoute
   '/login': typeof LoginRoute
@@ -77,6 +86,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/configuracao'
+    | '/controle-tv'
     | '/enderecamento'
     | '/inventario'
     | '/login'
@@ -85,6 +95,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/configuracao'
+    | '/controle-tv'
     | '/enderecamento'
     | '/inventario'
     | '/login'
@@ -93,6 +104,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/configuracao'
+    | '/controle-tv'
     | '/enderecamento'
     | '/inventario'
     | '/login'
@@ -102,6 +114,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ConfiguracaoRoute: typeof ConfiguracaoRoute
+  ControleTvRoute: typeof ControleTvRoute
   EnderecamentoRoute: typeof EnderecamentoRoute
   InventarioRoute: typeof InventarioRoute
   LoginRoute: typeof LoginRoute
@@ -122,6 +135,13 @@ declare module '@tanstack/react-router' {
       path: '/configuracao'
       fullPath: '/configuracao'
       preLoaderRoute: typeof ConfiguracaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/controle-tv': {
+      id: '/controle-tv'
+      path: '/controle-tv'
+      fullPath: '/controle-tv'
+      preLoaderRoute: typeof ControleTvRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/enderecamento': {
@@ -158,6 +178,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConfiguracaoRoute: ConfiguracaoRoute,
+  ControleTvRoute: ControleTvRoute,
   EnderecamentoRoute: EnderecamentoRoute,
   InventarioRoute: InventarioRoute,
   LoginRoute: LoginRoute,

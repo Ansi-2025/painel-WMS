@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useEffect } from "react";
 
 import appCss from "../styles.css?url";
+import { ControleTvBridge } from "@/features/dashboard/ControleTvBridge";
 import { obterPapelAutenticado } from "@/lib/auth.functions";
 import { aplicarTemaPainel, assinarTemaPainel, lerTemaPainel } from "@/lib/wms-config";
 
@@ -102,8 +103,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   beforeLoad: async ({ location }) => {
     if (location.pathname === "/login") return;
     const papel = await obterPapelAutenticado();
-    if (!papel) throw redirect({ to: "/login" });
-    if (papel === "monitor" && !["/", "/configuracao"].includes(location.pathname)) {
+    if (!papel) {
+      const destino = `${location.pathname}${location.searchStr}${location.hash ? `#${location.hash}` : ""}`;
+      throw redirect({ to: "/login", search: { redirect: destino } });
+    }
+    if (
+      papel === "monitor" &&
+      !["/", "/configuracao", "/controle-tv", "/inventario"].includes(location.pathname)
+    ) {
       throw redirect({ to: "/" });
     }
   },
@@ -137,6 +144,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <ControleTvBridge />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
     </QueryClientProvider>

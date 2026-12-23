@@ -4,7 +4,8 @@ import { obterPapelAutenticado } from "@/lib/auth.functions";
 
 export const Route = createFileRoute("/inventario")({
   beforeLoad: async () => {
-    if ((await obterPapelAutenticado()) !== "admin") throw redirect({ to: "/" });
+    const papel = await obterPapelAutenticado();
+    if (papel !== "admin" && papel !== "monitor") throw redirect({ to: "/" });
   },
   head: () => ({
     meta: [

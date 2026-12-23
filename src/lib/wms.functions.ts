@@ -1439,41 +1439,14 @@ const STATUS_PLANO_INVENTARIO: Record<string, string> = {
 };
 
 export async function consultarPainelInventario(): Promise<PainelInventarioWms> {
-  const funcaoPlanos = "webServiceGetPlanoInventario";
-  const parametrosBase = {
-    incluirInfo: "true",
-    statusPlanoInventario: "[1,2,3,4,5]",
-    pagina: "1",
-    quantidadeRegistros: "100",
-    ordenacao: "2",
-  };
-  const candidatos = await consultarPaginasEship<PlanoInventarioEship>(
-    { funcao: funcaoPlanos, parametros: parametrosBase },
-    funcaoPlanos,
-    1,
-    undefined,
-    TIMEOUT_REQUISICAO_ESHIP_MS,
-    10,
-  );
-  const maisRecente = candidatos.find(
-    (item) =>
-      String(item.deposito?.idArmazem ?? "") === ARMAZEM_BRANCO01_ID &&
-      item.inventario?.id !== undefined &&
-      item.inventario.id !== null,
-  );
-  if (!maisRecente?.inventario?.id) {
-    throw new Error("Não há um plano de inventário em andamento no armazém BRANCO01.");
-  }
-
-  const idInventario = String(maisRecente.inventario.id);
-  const inventarios = await consultarPaginasEship<InventarioEship>(
+  const inventariosAbertos = await consultarPaginasEship<InventarioEship>(
     {
       funcao: "webServiceGetInventario",
       parametros: {
         incluirInfo: "true",
-        inventario: idInventario,
+        statusInventario: "[1]",
         pagina: "1",
-        quantidadeRegistros: "1",
+        quantidadeRegistros: "100",
         ordenacao: "2",
       },
     },
@@ -1482,17 +1455,49 @@ export async function consultarPainelInventario(): Promise<PainelInventarioWms> 
     undefined,
     TIMEOUT_REQUISICAO_ESHIP_MS,
   );
-  const inventario = inventarios.find(
-    (item) =>
-      String(item.id ?? "") === idInventario &&
-      String(item.armazem?.id ?? "") === ARMAZEM_BRANCO01_ID,
-  );
-  if (!inventario) {
-    throw new Error(`A API webServiceGetInventario não retornou o inventário ${idInventario}.`);
+  const inventarioAberto = inventariosAbertos
+    .filter(
+      (item) =>
+        item.id !== undefined &&
+        item.id !== null &&
+        String(item.armazem?.id ?? "") === ARMAZEM_BRANCO01_ID &&
+        item.finalizado !== true,
+    )
+    .sort((a, b) => {
+      const dataA = normalizarDataHora(a.dataHoraCriacao);
+      const dataB = normalizarDataHora(b.dataHoraCriacao);
+      const timestampA = dataA ? Date.parse(dataA) : Number.NaN;
+      const timestampB = dataB ? Date.parse(dataB) : Number.NaN;
+      const criadoA = Number.isNaN(timestampA) ? Number.NEGATIVE_INFINITY : timestampA;
+      const criadoB = Number.isNaN(timestampB) ? Number.NEGATIVE_INFINITY : timestampB;
+      return criadoA === criadoB ? 0 : criadoB > criadoA ? 1 : -1;
+    })[0];
+  if (!inventarioAberto?.id) {
+    throw new Error("Não há inventário aberto no armazém BRANCO01.");
   }
 
-  const planos = (inventario.planos ?? []).filter(
-    (item) => String(item.armazem?.id ?? "") === ARMAZEM_BRANCO01_ID,
+  const idInventario = String(inventarioAberto.id);
+  const planosRetornados = await consultarPaginasEship<PlanoInventarioEship>(
+    {
+      funcao: "webServiceGetPlanoInventario",
+      parametros: {
+        incluirInfo: "true",
+        inventario: idInventario,
+        pagina: "1",
+        quantidadeRegistros: "100",
+        ordenacao: "2",
+      },
+    },
+    "webServiceGetPlanoInventario",
+    1,
+    undefined,
+    TIMEOUT_REQUISICAO_ESHIP_MS,
+  );
+
+  const planos = planosRetornados.filter(
+    (item) =>
+      String(item.armazem?.id ?? item.deposito?.idArmazem ?? "") === ARMAZEM_BRANCO01_ID &&
+      (item.inventario?.id === undefined || String(item.inventario.id) === idInventario),
   );
   if (planos.length === 0) {
     throw new Error(`O inventário ${idInventario} não retornou registros para BRANCO01.`);
@@ -1634,10 +1639,10 @@ export async function consultarPainelInventario(): Promise<PainelInventarioWms> 
   return {
     inventario: {
       id: idInventario,
-      descricao: inventario.descricao?.trim() || `Inventário ${idInventario}`,
-      criadoEm: normalizarDataHora(inventario.dataHoraCriacao) ?? null,
-      finalizado: inventario.finalizado ?? false,
-      tipo: inventario.tipo?.descricao?.trim() || "Não informado",
+      descricao: inventarioAberto.descricao?.trim() || `Inventário ${idInventario}`,
+      criadoEm: normalizarDataHora(inventarioAberto.dataHoraCriacao) ?? null,
+      finalizado: inventarioAberto.finalizado ?? false,
+      tipo: inventarioAberto.tipo?.descricao?.trim() || "Não informado",
     },
     itens,
     status: [...quantidadesPorStatus.values()].sort(

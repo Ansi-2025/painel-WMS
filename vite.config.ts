@@ -12,7 +12,15 @@ const rootDirectory = fileURLToPath(new URL(".", import.meta.url));
 export default defineConfig(({ mode }) => {
   if (mode === "development") {
     const localEnv = loadEnv(mode, rootDirectory, "");
-    for (const name of ["API_KEY", "USER_CONTROLER"] as const) {
+    for (const name of [
+      "API_KEY",
+      "USER_CONTROLER",
+      "MONITOR",
+      "UPSTASH_REDIS_REST_URL",
+      "UPSTASH_REDIS_REST_TOKEN",
+      "KV_REST_API_URL",
+      "KV_REST_API_TOKEN",
+    ] as const) {
       if (!process.env[name] && localEnv[name]) {
         process.env[name] = localEnv[name];
       }

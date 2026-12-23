@@ -9,6 +9,9 @@ import {
   FileCheck2,
   FileClock,
   FilePlus2,
+  Maximize2,
+  Minimize2,
+  MonitorPlay,
   Package,
   PackageCheck,
   Pause,
@@ -16,6 +19,7 @@ import {
   RefreshCw,
   Search,
   Truck,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -35,6 +39,8 @@ import {
 } from "recharts";
 import { BarraModulos } from "@/components/BarraModulos";
 import { DetalhesPainel, type SecaoDetalhesPainel } from "@/components/shared/DetalhesPainel";
+import { ControleTvQr } from "@/components/shared/ControleTvQr";
+import { Button } from "@/components/ui/button";
 import { DistribuicaoEstados, type EstadoDestinatario } from "./DistribuicaoEstados";
 import { GraficoOrdensPorIdade, type FaixaOrdemPorIdade } from "./GraficoOrdensPorIdade";
 import { Input } from "@/components/ui/input";
@@ -58,6 +64,15 @@ import {
 } from "@/lib/wms-api";
 import { TIPOS_ORDEM_PADRAO_DASHBOARD } from "@/lib/wms-parameters";
 import { PRODUCT_IMAGE_LINKS } from "@/lib/product-image-links.generated";
+import { encerrarCanalControleTv } from "./controle-tv.functions";
+import {
+  assinarComandosTv,
+  lerEstadoSessaoTv,
+  assinarEstadoSessaoTv,
+  salvarCanalTvSessao,
+  salvarErroTvSessao,
+  salvarModoTvSessao,
+} from "@/lib/controle-tv-session";
 import {
   CONFIGURACAO_WMS_PADRAO,
   assinarApiAtiva,
@@ -67,6 +82,7 @@ import {
   lerApiAtiva,
   lerCicloStatusAtivo,
   lerConfiguracaoWms,
+  salvarCicloStatusAtivo,
   type ConsultaEship,
 } from "@/lib/wms-config";
 
@@ -146,6 +162,7 @@ const CARTOES_STATUS = [
 ] as const;
 const CARTOES_STATUS_CICLO = CARTOES_STATUS.slice(0, 5);
 const IDS_COMBO_STATUS = CARTOES_STATUS_CICLO.map(({ id }) => id);
+type IdStatusDashboard = (typeof CARTOES_STATUS)[number]["id"];
 const SECOES_DETALHES_DASHBOARD = [
   {
     titulo: "Cartões principais e filtros",
@@ -551,7 +568,7 @@ export function PainelModulo({
   const [ordens, setOrdens] = useState<OrdemWMS[]>([]);
   const [statusPedidos, setStatusPedidos] = useState<StatusPedido[]>([]);
   const [evolucaoOrdens, setEvolucaoOrdens] = useState<EvolucaoOrdem[]>([]);
-  const [statusSelecionados, setStatusSelecionados] = useState<string[]>([]);
+  const [statusSelecionados, setStatusSelecionados] = useState<IdStatusDashboard[]>([]);
   const [reabastecimentoPorSetor, setReabastecimentoPorSetor] = useState<ReabastecimentoPorSetor[]>(
     [],
   );
@@ -565,8 +582,10 @@ export function PainelModulo({
   >([]);
   const [apiAtiva, setApiAtiva] = useState(true);
   const [preferenciaApiCarregada, setPreferenciaApiCarregada] = useState(false);
-  const [cicloStatusAtivo, setCicloStatusAtivo] = useState(true);
+  const [cicloStatusAtivo, setCicloStatusAtivo] = useState(false);
   const [preferenciaCicloCarregada, setPreferenciaCicloCarregada] = useState(false);
+  const [modoTvAtivo, setModoTvAtivo] = useState(false);
+  const [avisoModoTv, setAvisoModoTv] = useState("");
   const [conectado, setConectado] = useState(false);
   const [consultando, setConsultando] = useState(true);
   const [evolucaoCarregando, setEvolucaoCarregando] = useState(exibirGraficos);
@@ -580,6 +599,7 @@ export function PainelModulo({
   const consultaRef = useRef(consulta);
   consultaRef.current = consulta;
   const consultarAPI = useServerFn(consultar);
+  const encerrarCanalControle = useServerFn(encerrarCanalControleTv);
   const consultarEvolucaoAPI = useServerFn(
     consultarEvolucao ?? (async (_options: { data: ConsultaEship }) => [] as EvolucaoOrdem[]),
   );
@@ -596,6 +616,11 @@ export function PainelModulo({
     }
   }, []);
 
+  useEffect(
+    () => assinarEstadoSessaoTv((estado) => setModoTvAtivo(exibirGraficos && estado.modoAtivo)),
+    [exibirGraficos],
+  );
+
   useEffect(() => {
     const atualizar = () => {
       setApiAtiva(lerApiAtiva());
@@ -606,13 +631,17 @@ export function PainelModulo({
   }, []);
 
   useEffect(() => {
+    if (exibirGraficos) {
+      salvarCicloStatusAtivo(false);
+    }
+
     const atualizar = () => {
       setCicloStatusAtivo(lerCicloStatusAtivo());
       setPreferenciaCicloCarregada(true);
     };
     atualizar();
     return assinarCicloStatus(atualizar);
-  }, []);
+  }, [exibirGraficos]);
 
   useEffect(() => {
     if (consultaInicial) {
@@ -753,9 +782,82 @@ export function PainelModulo({
     };
   }, [cicloStatusAtivo, exibirGraficos, preferenciaCicloCarregada]);
 
+  useEffect(() => {
+    const atualizarTelaCheia = () => {
+      if (document.fullscreenElement) return;
+      setModoTvAtivo(false);
+      salvarModoTvSessao(false);
+      const canal = lerEstadoSessaoTv().canal;
+      if (!canal) return;
+      salvarCanalTvSessao(null);
+      void encerrarCanalControle({ data: { canal } }).catch(() => {
+        console.error("Não foi possível encerrar o canal de controle da TV.");
+      });
+    };
+    document.addEventListener("fullscreenchange", atualizarTelaCheia);
+    return () => document.removeEventListener("fullscreenchange", atualizarTelaCheia);
+  }, [encerrarCanalControle]);
+
+  useEffect(() => {
+    return assinarComandosTv((estado) => {
+      if (estado.pagina !== "dashboard") return;
+      const statusIds = estado.statusIds.filter((id): id is IdStatusDashboard =>
+        CARTOES_STATUS.some((status) => status.id === id),
+      );
+      setStatusSelecionados(statusIds);
+    });
+  }, []);
+
+  async function ativarModoTv() {
+    setAvisoModoTv("");
+    setModoTvAtivo(true);
+    salvarModoTvSessao(true);
+    await entrarTelaCheia();
+  }
+
+  async function entrarTelaCheia() {
+    if (!document.fullscreenElement) {
+      if (!document.documentElement.requestFullscreen) {
+        setAvisoModoTv(
+          "A tela cheia não é compatível com este navegador. O layout TV continua ativo.",
+        );
+        return;
+      }
+      try {
+        await document.documentElement.requestFullscreen();
+      } catch {
+        setAvisoModoTv("Não foi possível abrir tela cheia. O layout TV continua ativo.");
+      }
+    }
+  }
+
+  async function sairModoTv() {
+    setModoTvAtivo(false);
+    setAvisoModoTv("");
+    salvarModoTvSessao(false);
+    const canal = lerEstadoSessaoTv().canal;
+    salvarCanalTvSessao(null);
+    salvarErroTvSessao("");
+    if (canal) {
+      try {
+        await encerrarCanalControle({ data: { canal } });
+      } catch {
+        console.error("Não foi possível encerrar o canal de controle da TV.");
+        setAvisoModoTv("O canal não foi encerrado e expirará automaticamente em até 12 horas.");
+      }
+    }
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        setAvisoModoTv("Não foi possível sair da tela cheia pelo navegador.");
+      }
+    }
+  }
+
   const ordensVisiveis =
     statusSelecionados.length > 0
-      ? ordens.filter((ordem) => statusSelecionados.includes(ordem.statusId ?? ""))
+      ? ordens.filter((ordem) => statusSelecionados.some((id) => id === (ordem.statusId ?? "")))
       : ordens;
   const dataHoje = obterDataAtualFortaleza();
   const pendenciasPorFaixa: FaixaOrdemPorIdade[] = FAIXAS_IDADE_PENDENCIAS.map((faixa) => ({
@@ -807,7 +909,7 @@ export function PainelModulo({
   }
   const statusPedidosVisiveis =
     statusSelecionados.length > 0
-      ? statusPedidos.filter((status) => statusSelecionados.includes(status.id))
+      ? statusPedidos.filter((status) => statusSelecionados.some((id) => id === status.id))
       : statusPedidos;
   const estadosDestinatarioVisiveis = (() => {
     const estados = new Map<string, EstadoDestinatario>();
@@ -849,7 +951,12 @@ export function PainelModulo({
     }));
   const produtosAgregados = new Map<string, ProdutoMaisSaidas>();
   for (const produto of rankingProdutos) {
-    if (statusSelecionados.length > 0 && !statusSelecionados.includes(produto.statusId)) continue;
+    if (
+      statusSelecionados.length > 0 &&
+      !statusSelecionados.some((id) => id === produto.statusId)
+    ) {
+      continue;
+    }
     const atual = produtosAgregados.get(produto.id);
     if (atual) {
       atual.quantidade += produto.quantidade;
@@ -885,12 +992,22 @@ export function PainelModulo({
     />
   );
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <BarraModulos />
-      <div className="mx-auto flex min-h-screen w-full max-w-none flex-col gap-3 p-3 pb-20 sm:gap-4 sm:p-4 sm:pb-20 md:pl-20 lg:gap-4 lg:p-5 lg:pb-5 lg:pl-22 2xl:gap-2 2xl:p-3 2xl:pl-20">
-        <header className="panel flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+    <div className={`${modoTvAtivo ? "modo-tv " : ""}min-h-screen bg-background text-foreground`}>
+      {!modoTvAtivo && <BarraModulos />}
+      <div
+        className={
+          modoTvAtivo
+            ? "mx-auto flex min-h-screen w-full max-w-none flex-col gap-5 p-4 sm:gap-6 sm:p-6 2xl:gap-8 2xl:p-8"
+            : "mx-auto flex min-h-screen w-full max-w-none flex-col gap-3 p-3 pb-20 sm:gap-4 sm:p-4 sm:pb-20 md:pl-20 lg:gap-4 lg:p-5 lg:pb-5 lg:pl-22 2xl:gap-2 2xl:p-3 2xl:pl-20"
+        }
+      >
+        <header
+          className={`panel flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between ${modoTvAtivo ? "sm:px-6 sm:py-4" : ""}`}
+        >
           <div>
-            <h1 className="text-xl font-bold tracking-[0.12em] text-foreground lg:text-3xl">
+            <h1
+              className={`font-bold tracking-[0.12em] text-foreground ${modoTvAtivo ? "text-2xl lg:text-4xl" : "text-xl lg:text-3xl"}`}
+            >
               {titulo}
             </h1>
             <p className="mt-0.5 text-xs uppercase tracking-[0.2em] text-muted-foreground lg:text-sm">
@@ -900,6 +1017,7 @@ export function PainelModulo({
           {exibirGraficos ? (
             <DetalhesPainel titulo="Dashboard WMS" secoes={SECOES_DETALHES_DASHBOARD} />
           ) : null}
+          {exibirGraficos ? <ControleTvQr /> : null}
           <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
             <div className="flex min-w-0 flex-col gap-1 sm:items-end">
               <span
@@ -942,9 +1060,44 @@ export function PainelModulo({
                   Falha na comunicação com a API E-SHIP
                 </span>
               )}
+              {exibirGraficos && (
+                <div className="flex flex-wrap justify-end gap-2">
+                  {modoTvAtivo ? (
+                    <>
+                      <Button
+                        onClick={() => void entrarTelaCheia()}
+                        type="button"
+                        variant="outline"
+                      >
+                        <Maximize2 aria-hidden="true" />
+                        Tela cheia
+                      </Button>
+                      <Button onClick={() => void sairModoTv()} type="button" variant="secondary">
+                        <Minimize2 aria-hidden="true" />
+                        Sair do modo TV
+                      </Button>
+                    </>
+                  ) : (
+                    <Button onClick={() => void ativarModoTv()} type="button">
+                      <MonitorPlay aria-hidden="true" />
+                      Modo TV
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </header>
+
+        {avisoModoTv && (
+          <div
+            aria-live="polite"
+            className="rounded-md border border-primary/40 bg-primary/10 p-3 text-sm text-primary"
+            role="status"
+          >
+            {avisoModoTv}
+          </div>
+        )}
 
         {exibirGraficos && (
           <section

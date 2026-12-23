@@ -1,8 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
-import { exigirSessao } from "@/lib/server/auth.server";
+import { exigirAcessoDashboard } from "@/lib/server/auth.server";
 
 export const consultarInventarioWms = createServerFn({ method: "POST" }).handler(async () => {
-  await exigirSessao();
+  await exigirAcessoDashboard();
   const { consultarPainelInventario } = await import("@/lib/wms.functions");
   return consultarPainelInventario();
 });

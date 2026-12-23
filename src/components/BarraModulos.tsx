@@ -51,7 +51,12 @@ export function BarraModulos() {
   const modulosVisiveis =
     papel === "admin"
       ? MODULOS
-      : MODULOS.filter((modulo) => modulo.to === "/" || modulo.to === "/configuracao");
+      : MODULOS.filter(
+          (modulo) =>
+            modulo.to === "/" ||
+            modulo.to === "/configuracao" ||
+            (papel === "monitor" && modulo.to === "/inventario"),
+        );
 
   return (
     <aside className="group fixed inset-x-0 bottom-0 top-auto z-50 flex h-16 w-full flex-row border-t border-border bg-card/95 backdrop-blur md:inset-y-0 md:left-0 md:right-auto md:h-auto md:w-14 md:flex-col md:border-r md:border-t-0 md:transition-[width] md:duration-300 md:ease-out md:hover:w-56">

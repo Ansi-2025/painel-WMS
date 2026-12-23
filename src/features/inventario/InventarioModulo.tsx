@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   MapPin,
+  Minimize2,
   Package,
   Pause,
   Play,
@@ -31,11 +32,20 @@ import {
   YAxis,
 } from "recharts";
 import { BarraModulos } from "@/components/BarraModulos";
+import { ControleTvQr } from "@/components/shared/ControleTvQr";
 import { DetalhesPainel, type SecaoDetalhesPainel } from "@/components/shared/DetalhesPainel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { assinarApiAtiva, lerApiAtiva } from "@/lib/wms-config";
+import {
+  assinarEstadoSessaoTv,
+  lerEstadoSessaoTv,
+  salvarCanalTvSessao,
+  salvarErroTvSessao,
+  salvarModoTvSessao,
+} from "@/lib/controle-tv-session";
 import { consultarInventarioWms } from "@/features/inventario/functions";
+import { encerrarCanalControleTv } from "@/features/dashboard/controle-tv.functions";
 import type { PainelInventarioWms, StatusPlanoInventarioWms } from "@/lib/wms.functions";
 
 const INTERVALO_ATUALIZACAO_MS = 2 * 60 * 1000;
@@ -934,13 +944,33 @@ function TabelaItens({ itens }: { itens: PainelInventarioWms["itens"] }) {
 
 export function InventarioModulo() {
   const consultarInventario = useServerFn(consultarInventarioWms);
+  const encerrarCanalControle = useServerFn(encerrarCanalControleTv);
   const montado = useRef(false);
   const [dados, setDados] = useState<PainelInventarioWms | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [apiAtiva, setApiAtiva] = useState(true);
+  const [modoTvAtivo, setModoTvAtivo] = useState(false);
+  const [erroModoTv, setErroModoTv] = useState("");
   const [filtroStatus, setFiltroStatus] = useState<FiltroStatusInventario | null>(null);
   const [duracaoConsultaMs, setDuracaoConsultaMs] = useState<number | null>(null);
+
+  useEffect(() => assinarEstadoSessaoTv((estado) => setModoTvAtivo(estado.modoAtivo)), []);
+
+  async function sairModoTv() {
+    setModoTvAtivo(false);
+    salvarModoTvSessao(false);
+    const canal = lerEstadoSessaoTv().canal;
+    salvarCanalTvSessao(null);
+    salvarErroTvSessao("");
+    if (!canal) return;
+    try {
+      await encerrarCanalControle({ data: { canal } });
+    } catch {
+      console.error("Não foi possível encerrar o canal de controle da TV.");
+      setErroModoTv("O pareamento expirará automaticamente em até 12 horas.");
+    }
+  }
 
   const selecionarFiltroStatus = useCallback((filtro: FiltroStatusInventario | null) => {
     setFiltroStatus((atual) => {
@@ -1031,16 +1061,22 @@ export function InventarioModulo() {
     : [];
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <BarraModulos />
-      <main className="mx-auto flex min-h-screen max-w-[1900px] flex-col gap-4 p-3 pb-20 pt-4 sm:p-4 sm:pb-20 md:pl-20 lg:gap-5 lg:p-6 lg:pb-6 lg:pl-22">
+    <div className={`${modoTvAtivo ? "modo-tv " : ""}min-h-screen bg-background text-foreground`}>
+      {!modoTvAtivo && <BarraModulos />}
+      <main
+        className={
+          modoTvAtivo
+            ? "mx-auto flex min-h-screen w-full max-w-none flex-col gap-5 p-4 sm:gap-6 sm:p-6 2xl:gap-8 2xl:p-8"
+            : "mx-auto flex min-h-screen max-w-[1900px] flex-col gap-4 p-3 pb-20 pt-4 sm:p-4 sm:pb-20 md:pl-20 lg:gap-5 lg:p-6 lg:pb-6 lg:pl-22"
+        }
+      >
         <header className="panel flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <h1 className="text-2xl font-bold tracking-[0.12em] text-foreground lg:text-4xl">
               INVENTÁRIO
             </h1>
             <p className="mt-1 text-xs uppercase tracking-[0.16em] text-muted-foreground sm:text-sm">
-              Plano ativo mais recente · armazém BRANCO01
+              Inventário aberto mais recente · armazém BRANCO01
             </p>
             {dados ? (
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground sm:text-xs">
@@ -1067,7 +1103,19 @@ export function InventarioModulo() {
             ) : null}
           </div>
           <div className="flex items-center gap-2">
+            <ControleTvQr />
             <DetalhesPainel titulo="Inventário" secoes={SECOES_DETALHES_INVENTARIO} />
+            {modoTvAtivo && (
+              <Button
+                type="button"
+                onClick={() => void sairModoTv()}
+                className="h-10 gap-2 px-3"
+                variant="secondary"
+              >
+                <Minimize2 aria-hidden="true" className="size-4" />
+                <span>Sair do modo TV</span>
+              </Button>
+            )}
             <Button
               type="button"
               onClick={() => void atualizar()}
@@ -1082,6 +1130,15 @@ export function InventarioModulo() {
             </Button>
           </div>
         </header>
+
+        {erroModoTv && (
+          <div
+            className="rounded-md border border-primary/40 bg-primary/10 p-3 text-sm text-primary"
+            role="status"
+          >
+            {erroModoTv}
+          </div>
+        )}
 
         {erro ? (
           <div

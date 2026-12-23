@@ -1,25 +1,41 @@
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { z } from "zod";
 import { entrarPainel, verificarAutenticacao } from "@/lib/auth.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
+function obterDestinoInterno(destino?: string): string {
+  if (!destino) return "/";
+
+  try {
+    const url = new URL(destino, "https://painel-wms.invalid");
+    if (url.origin !== "https://painel-wms.invalid") return "/";
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return "/";
+  }
+}
+
 export const Route = createFileRoute("/login")({
+  validateSearch: z.object({ redirect: z.string().max(2048).optional() }),
   head: () => ({
     meta: [
       { title: "Entrar — Painel WMS" },
       { name: "description", content: "Acesso protegido ao Painel WMS." },
     ],
   }),
-  beforeLoad: async () => {
-    if (await verificarAutenticacao()) throw redirect({ to: "/" });
+  beforeLoad: async ({ search }) => {
+    if (await verificarAutenticacao()) {
+      throw redirect({ href: obterDestinoInterno(search.redirect) });
+    }
   },
   component: Login,
 });
 
 function Login() {
-  const navigate = useNavigate();
+  const { redirect: destino } = Route.useSearch();
   const entrar = useServerFn(entrarPainel);
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const [erro, setErro] = useState("");
@@ -37,7 +53,7 @@ function Login() {
           setErro(resultado.erro ?? "Não foi possível entrar.");
           return;
         }
-        await navigate({ to: "/", replace: true });
+        window.location.replace(obterDestinoInterno(destino));
       } catch (error) {
         console.error("Falha ao autenticar no Painel WMS.", error);
         setErro(
@@ -47,7 +63,7 @@ function Login() {
         setEnviando(false);
       }
     },
-    [entrar, navigate],
+    [destino, entrar],
   );
 
   function autenticar(event: FormEvent<HTMLFormElement>) {
